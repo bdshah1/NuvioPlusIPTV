@@ -70,9 +70,18 @@ internal object VersionUtils {
 
     fun isPrerelease(raw: String?): Boolean = parse(raw)?.prerelease?.isNotEmpty() == true
 
+    fun homeBuildNumber(version: String?): Int? = normalize(version)
+        .substringAfter("+home.", "")
+        .toIntOrNull()
+        ?.takeIf { it > 0 }
+
     fun isRemoteNewer(remote: String?, local: String?): Boolean {
         val remoteVersion = parse(remote) ?: return false
         val localVersion = parse(local) ?: return false
+        homeBuildNumber(local)?.let { current ->
+            // Home releases are ordered by their own APK version code across upstream merges.
+            return homeBuildNumber(remote)?.let { it > current } ?: false
+        }
         return remoteVersion > localVersion
     }
 }

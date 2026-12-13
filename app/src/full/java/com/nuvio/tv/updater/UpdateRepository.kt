@@ -22,6 +22,9 @@ class UpdateRepository @Inject constructor(
 ) {
 
     suspend fun getLatestUpdate(channel: UpdateChannel): Result<AppUpdate> {
+        if (BuildConfig.APPLICATION_ID == "bid.shahus.nuviohome.tv") {
+            return runCatching { latestHomeBuild(channel) }
+        }
         // Test builds are their own app: they update only from the tester-only service, never from
         // the public releases.
         if (BuildConfig.NUVIO_CHANNEL == "test") {
@@ -70,6 +73,36 @@ class UpdateRepository @Inject constructor(
                 assetUrl = asset.browserDownloadUrl,
                 assetSizeBytes = asset.size,
                 assetSha256 = Checksum.fromDigest(asset.digest)
+            )
+        }
+    }
+
+    private suspend fun latestHomeBuild(channel: UpdateChannel): AppUpdate = withContext(Dispatchers.IO) {
+        val base = "https://nuvio-tv-updates-apps.shahus.bid"
+        val request = Request.Builder().url("$base/latest.json").build()
+        okHttpClient.newCall(request).execute().use { response ->
+            if (response.code == 404) throw NoEligibleUpdateException(channel)
+            if (!response.isSuccessful) error("Couldn't check for home TV updates (${response.code})")
+            val json = JSONObject(response.body?.string() ?: error("Empty home TV update response"))
+            val version = json.getString("versionName")
+            val build = VersionUtils.homeBuildNumber(version)
+            if (VersionUtils.parse(version) == null || build == null || build != json.getInt("versionCode")) {
+                error("Home TV update has an invalid version")
+            }
+            val size = json.getLong("size").takeIf { it > 0 }
+                ?: error("Home TV update has an invalid APK size")
+            val sha256 = Checksum.fromDigest(json.getString("sha256"))
+                ?: error("Home TV update has no SHA-256 digest")
+            val name = "Nuvio-Home-TV-$build.apk"
+            AppUpdate(
+                tag = version,
+                title = "Nuvio Home TV $version",
+                notes = json.optString("notes"),
+                releaseUrl = null,
+                assetName = name,
+                assetUrl = "$base/apk/$name",
+                assetSizeBytes = size,
+                assetSha256 = sha256
             )
         }
     }
