@@ -41,7 +41,7 @@ import com.nuvio.tv.livetv.data.ForkHttp
 
 /** What the settings screen and the first-time question show for Setup Sync. */
 data class CloudSyncState(
-    /** Only on the official Nuvio server: that is the sign-in the sync service checks. */
+    /** Whether the configured backend has a supported Setup Sync endpoint. */
     val available: Boolean = false,
     val signedIn: Boolean = false,
     val email: String? = null,
@@ -103,9 +103,13 @@ class LiveTvCloudSync @Inject constructor(
         .build()
     private val json = "application/json; charset=utf-8".toMediaType()
 
-    private val available: Boolean =
-        !serverConfiguration.isCustom &&
-            serverConfiguration.backendUrl.toHttpUrlOrNull()?.host.equals("api.nuvio.tv", ignoreCase = true)
+    private val localSyncBase = serverConfiguration.backendUrl.trimEnd('/')
+        .takeIf { it == "https://nuvio-apps.shahus.bid" }
+        ?.plus("/functions/v1/iptv-setup-sync")
+
+    private val officialSync = !serverConfiguration.isCustom &&
+        serverConfiguration.backendUrl.toHttpUrlOrNull()?.host == "api.nuvio.tv"
+    private val available = localSyncBase != null || officialSync
 
     private val _state = MutableStateFlow(
         CloudSyncState(available = available, lastSyncMs = store.getLong(KEY_LAST_SYNC, 0L))
@@ -747,11 +751,16 @@ class LiveTvCloudSync @Inject constructor(
     private suspend fun callOnce(uid: String, method: String, path: String, body: JSONObject?): Reply = withContext(Dispatchers.IO) {
         val token = tokenFor(uid)
             ?: return@withContext Reply(401, null)
+        val url = when {
+            localSyncBase != null -> localSyncBase + path
+            officialSync -> CLOUD_URL + ForkService.syncPath(path)
+            else -> return@withContext Reply(401, null)
+        }
         val request = Request.Builder()
-            .url(CLOUD_URL + ForkService.syncPath(path))
+            .url(url)
             .header("Authorization", "Bearer $token")
             .header("apikey", serverConfiguration.publishableKey)
-            .apply { if (ForkService.hasKey) header(ForkService.HEADER, ForkService.appKey) }
+            .apply { if (officialSync && ForkService.hasKey) header(ForkService.HEADER, ForkService.appKey) }
             .method(method, body?.toString()?.toRequestBody(json))
             .build()
         http.newCall(request).execute().use { response ->
