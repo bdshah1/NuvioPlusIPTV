@@ -66,6 +66,7 @@ jobs:
       - name: Configure local backend and signing
         env:
           NUVIO_BACKEND_KEY: ${{ secrets.NUVIO_BACKEND_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
           TV_KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
         run: |
@@ -87,6 +88,7 @@ jobs:
             printf 'TV_LOGIN_WEB_BASE_URL=%s/tv-login\n' "$BACKEND_URL"
             printf 'DEVICE_LOGIN_WEB_BASE_URL=%s/link\n' "$BACKEND_URL"
             printf 'AVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\n' "$BACKEND_URL"
+            printf 'TRAKT_CLIENT_ID=%s\n' "$TRAKT_CLIENT_ID"
             printf 'INTRODB_API_URL=https://api.introdb.app/\n'
             printf 'DOVI_NATIVE_ENABLED=true\nDOVI_EXTRACTOR_HOOK_READY=true\nDOVI_ENABLE_REAL_LINK=true\nDOVI_LIBDOVI_PREBUILT_ROOT=DV7/libdovi\n'
           } >> local.properties
