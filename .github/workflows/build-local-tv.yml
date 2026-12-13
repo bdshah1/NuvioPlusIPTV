@@ -15,6 +15,7 @@ jobs:
     env:
       APPLICATION_ID: bid.shahus.nuviohome.tv
       BACKEND_URL: https://nuvio-apps.shahus.bid
+      TV_SIGNER_SHA256: 7f0c4a1265b10f1a8500cd7bd6c89e3ce259398b93c4e125c05cdd2ccf015bc0
     steps:
       - name: Check out the public source
         run: |
@@ -38,12 +39,26 @@ jobs:
           fi
           python3 - <<'PY'
           import os
+          import re
           from pathlib import Path
 
           gradle = Path("app/build.gradle.kts")
           source = gradle.read_text()
           if source.count('"com.nuvio.livetv"') != 2:
               raise SystemExit("Review the upstream full-flavor application ID before building.")
+          version_codes = re.findall(r"^\s*versionCode = (\d+)$", source, re.M)
+          version_names = re.findall(r'^\s*versionName = "([^"\n]+)"$', source, re.M)
+          if len(version_codes) != 1 or len(version_names) != 1:
+              raise SystemExit("Review the upstream base version before building.")
+          base_code = int(version_codes[0]) * 100
+          version_code = 1_000_000 + int(os.environ["GITHUB_RUN_NUMBER"])
+          if version_code <= base_code or version_code > 2_100_000_000:
+              raise SystemExit("The home version code is outside the supported range.")
+          version_name = version_names[0].split("+", 1)[0] + f"+home.{version_code}"
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"HOME_BUILD_OFFSET={version_code - base_code}\n")
+              env.write(f"HOME_VERSION_CODE={version_code}\n")
+              env.write(f"HOME_VERSION_NAME={version_name}\n")
           gradle.write_text(source.replace('"com.nuvio.livetv"', f'"{os.environ["APPLICATION_ID"]}"'))
           label = Path("app/src/full/res/values/livetv_app_name.xml")
           label.write_text(label.read_text().replace(">Nuvio + IPTV<", ">Nuvio Home TV<"))
@@ -80,7 +95,8 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleFullRelease --stacktrace
+          ./gradlew :app:assembleFullRelease --stacktrace \
+            -PlivetvBuildNumber="$HOME_BUILD_OFFSET" -PlivetvVersionName="$HOME_VERSION_NAME"
           output=app/build/outputs/apk/full/release
           universal="$(find "$output" -maxdepth 1 -name '*universal*.apk' -print -quit)"
           if [ -z "$universal" ]; then
@@ -88,13 +104,51 @@ jobs:
             test "${#apks[@]}" -eq 1
             universal="${apks[0]}"
           fi
-          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$universal")" = "$APPLICATION_ID"
+          apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$apkanalyzer" manifest application-id "$universal")" = "$APPLICATION_ID"
+          test "$("$apkanalyzer" manifest version-code "$universal")" = "$HOME_VERSION_CODE"
+          test "$("$apkanalyzer" manifest version-name "$universal")" = "$HOME_VERSION_NAME"
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$apksigner" verify --print-certs "$universal"
+          certificates=$("$apksigner" verify --print-certs "$universal")
+          printf '%s\n' "$certificates" | grep -Fx "Signer #1 certificate SHA-256 digest: $TV_SIGNER_SHA256"
           cp "$universal" "$RUNNER_TEMP/Nuvio-Home-TV.apk"
+      - name: Encrypt the APK and release metadata for the home server
+        env:
+          TV_ARTIFACT_RECIPIENT: ${{ vars.TV_ARTIFACT_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          : "${TV_ARTIFACT_RECIPIENT:?Set the public age recipient in the build environment}"
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          apk = Path("Nuvio-Home-TV.apk")
+          with apk.open("rb") as stream:
+              sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+          release = {
+              "versionName": os.environ["HOME_VERSION_NAME"],
+              "versionCode": int(os.environ["HOME_VERSION_CODE"]),
+              "size": apk.stat().st_size,
+              "sha256": sha256,
+              "applicationId": os.environ["APPLICATION_ID"],
+              "signerSha256": os.environ["TV_SIGNER_SHA256"],
+              "sourceSha": os.environ["GITHUB_SHA"],
+              "runId": os.environ["GITHUB_RUN_ID"],
+          }
+          Path("release.json").write_text(json.dumps(release, indent=2) + "\n", encoding="utf-8")
+          PY
+          curl --fail --silent --show-error --location -o age.tar.gz \
+            https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          printf '%s  %s\n' 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd age.tar.gz | sha256sum -c -
+          tar -xzf age.tar.gz age/age
+          tar -cf - release.json Nuvio-Home-TV.apk | ./age/age -r "$TV_ARTIFACT_RECIPIENT" -o Nuvio-Home-TV.tar.age
       - uses: actions/upload-artifact@v4
         with:
-          name: Nuvio-Home-TV
-          path: ${{ runner.temp }}/Nuvio-Home-TV.apk
+          name: Nuvio-Home-TV-encrypted
+          path: ${{ runner.temp }}/Nuvio-Home-TV.tar.age
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
