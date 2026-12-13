@@ -1,10 +1,12 @@
 package com.nuvio.tv.updater
 
+import android.os.Build
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.updater.model.AppUpdate
 import java.net.InetAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -17,10 +19,11 @@ internal object HomeTvUpdateFeed {
 
     // TVs that use the router's DNS can reach the stable LAN VIP with normal HTTPS verification.
     fun clientFrom(client: OkHttpClient): OkHttpClient = client.newBuilder()
-        .dns { hostname ->
-            if (hostname == HOST) listOf(InetAddress.getByName("192.168.2.25"))
-            else client.dns.lookup(hostname)
-        }
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                if (hostname == HOST) listOf(InetAddress.getByName("192.168.2.25"))
+                else client.dns.lookup(hostname)
+        })
         .followRedirects(false)
         .build()
 
@@ -35,11 +38,14 @@ internal object HomeTvUpdateFeed {
             if (VersionUtils.parse(version) == null || build == null || build != json.getInt("versionCode")) {
                 error("Home TV update has an invalid version")
             }
-            val size = json.getLong("size").takeIf { it > 0 }
+            val armv7 = json.optJSONObject("armv7")?.takeIf { Build.SUPPORTED_ABIS.firstOrNull() == "armeabi-v7a" }
+            val asset = armv7 ?: json
+            val size = asset.getLong("size").takeIf { it > 0 }
                 ?: error("Home TV update has an invalid APK size")
-            val sha256 = Checksum.fromDigest(json.getString("sha256"))
+            val sha256 = Checksum.fromDigest(asset.getString("sha256"))
                 ?: error("Home TV update has no SHA-256 digest")
-            val name = "Nuvio-Home-TV-$build.apk"
+            val suffix = if (armv7 != null) "-armv7" else ""
+            val name = "Nuvio-Home-TV-$build$suffix.apk"
             AppUpdate(
                 tag = version,
                 title = "Nuvio Home TV $version",
