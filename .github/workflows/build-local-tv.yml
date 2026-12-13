@@ -1,0 +1,97 @@
+name: Build Nuvio Home TV
+
+on:
+  push:
+    branches: [local-tv]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: nuvio-home-tv
+    env:
+      APPLICATION_ID: bid.shahus.nuviohome.tv
+      BACKEND_URL: https://nuvio-apps.shahus.bid
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: vpn-android/native/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Prepare Android SDK and app identity
+        run: |
+          if [ ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1"
+          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          gradle = Path("app/build.gradle.kts")
+          source = gradle.read_text()
+          if source.count('"com.nuvio.livetv"') != 2:
+              raise SystemExit("Review the upstream full-flavor application ID before building.")
+          gradle.write_text(source.replace('"com.nuvio.livetv"', f'"{os.environ["APPLICATION_ID"]}"'))
+          label = Path("app/src/full/res/values/livetv_app_name.xml")
+          label.write_text(label.read_text().replace(">Nuvio + IPTV<", ">Nuvio Home TV<"))
+          PY
+      - name: Configure local backend and signing
+        env:
+          NUVIO_BACKEND_KEY: ${{ secrets.NUVIO_BACKEND_KEY }}
+          TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
+          TV_KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${NUVIO_BACKEND_KEY:?}" "${TV_KEYSTORE_BASE64:?}" "${TV_KEYSTORE_PASSWORD:?}"
+          printf '%s' "$TV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nuvio-home-tv.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/nuvio-home-tv.p12" \
+            -storepass:env TV_KEYSTORE_PASSWORD -alias nuvio-home-tv >/dev/null
+          {
+            printf 'NUVIO_RELEASE_STORE_FILE=%s\n' "$RUNNER_TEMP/nuvio-home-tv.p12"
+            printf 'NUVIO_RELEASE_KEY_ALIAS=nuvio-home-tv\n'
+            printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "$TV_KEYSTORE_PASSWORD"
+            printf 'NUVIO_RELEASE_STORE_PASSWORD=%s\n' "$TV_KEYSTORE_PASSWORD"
+          } >> "$GITHUB_ENV"
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$BACKEND_URL"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_BACKEND_KEY"
+            printf 'TV_LOGIN_WEB_BASE_URL=%s/tv-login\n' "$BACKEND_URL"
+            printf 'DEVICE_LOGIN_WEB_BASE_URL=%s/link\n' "$BACKEND_URL"
+            printf 'AVATAR_PUBLIC_BASE_URL=%s/storage/v1/object/public/avatars\n' "$BACKEND_URL"
+            printf 'INTRODB_API_URL=https://api.introdb.app/\n'
+            printf 'DOVI_NATIVE_ENABLED=true\nDOVI_EXTRACTOR_HOOK_READY=true\nDOVI_ENABLE_REAL_LINK=true\nDOVI_LIBDOVI_PREBUILT_ROOT=DV7/libdovi\n'
+          } >> local.properties
+          cp local.properties local.dev.properties
+      - name: Build and verify signed APK
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleFullRelease --stacktrace
+          output=app/build/outputs/apk/full/release
+          universal="$(find "$output" -maxdepth 1 -name '*universal*.apk' -print -quit)"
+          if [ -z "$universal" ]; then
+            mapfile -t apks < <(find "$output" -maxdepth 1 -name '*.apk' -type f)
+            test "${#apks[@]}" -eq 1
+            universal="${apks[0]}"
+          fi
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$universal")" = "$APPLICATION_ID"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$apksigner" verify --print-certs "$universal"
+          cp "$universal" "$RUNNER_TEMP/Nuvio-Home-TV.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nuvio-Home-TV
+          path: ${{ runner.temp }}/Nuvio-Home-TV.apk
+          if-no-files-found: error
+          retention-days: 14
