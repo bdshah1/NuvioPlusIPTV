@@ -16,9 +16,12 @@ jobs:
       APPLICATION_ID: bid.shahus.nuviohome.tv
       BACKEND_URL: https://nuvio-apps.shahus.bid
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Check out the public source
+        run: |
+          git init
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
