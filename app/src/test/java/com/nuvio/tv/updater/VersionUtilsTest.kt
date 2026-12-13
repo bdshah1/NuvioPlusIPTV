@@ -31,6 +31,15 @@ class VersionUtilsTest {
     }
 
     @Test
+    fun `home releases follow APK build codes across upstream versions`() {
+        val current = "1.2.1+home.1000008"
+        assertTrue(VersionUtils.isRemoteNewer("1.2.0-beta.6+home.1000009", current))
+        assertFalse(VersionUtils.isRemoteNewer("1.3.0+home.1000007", current))
+        assertFalse(VersionUtils.isRemoteNewer("1.3.0", current))
+        assertFalse(VersionUtils.isRemoteNewer(current, current))
+    }
+
+    @Test
     fun `invalid remote version is not offered`() {
         assertFalse(VersionUtils.isRemoteNewer("latest", "1.0.0"))
     }
