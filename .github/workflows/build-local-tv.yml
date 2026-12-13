@@ -110,11 +110,19 @@ jobs:
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           for apk in "$universal" "$fire_tv"; do
-            test "$("$apkanalyzer" manifest application-id "$apk")" = "$APPLICATION_ID"
-            test "$("$apkanalyzer" manifest version-code "$apk")" = "$HOME_VERSION_CODE"
-            test "$("$apkanalyzer" manifest version-name "$apk")" = "$HOME_VERSION_NAME"
+            actual_id=$("$apkanalyzer" manifest application-id "$apk")
+            actual_code=$("$apkanalyzer" manifest version-code "$apk")
+            actual_version=$("$apkanalyzer" manifest version-name "$apk")
+            printf '%s: %s, %s (%s)\n' "$(basename "$apk")" "$actual_id" "$actual_version" "$actual_code"
+            test "$actual_id" = "$APPLICATION_ID"
+            test "$actual_code" = "$HOME_VERSION_CODE"
+            test "$actual_version" = "$HOME_VERSION_NAME"
             certificates=$("$apksigner" verify --print-certs "$apk")
-            printf '%s\n' "$certificates" | grep -Fx "Signer #1 certificate SHA-256 digest: $TV_SIGNER_SHA256"
+            signer_digests=$(printf '%s\n' "$certificates" | awk '/certificate SHA-256 digest:/ { print tolower($NF) }' | sort -u)
+            if [ "$signer_digests" != "$TV_SIGNER_SHA256" ]; then
+              echo 'The APK signing certificate differs from the installed home app.' >&2
+              exit 1
+            fi
           done
           cp "$universal" "$RUNNER_TEMP/Nuvio-Home-TV.apk"
           cp "$fire_tv" "$RUNNER_TEMP/Nuvio-Home-TV-armv7.apk"
