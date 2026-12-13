@@ -104,14 +104,20 @@ jobs:
             test "${#apks[@]}" -eq 1
             universal="${apks[0]}"
           fi
+          fire_tv="$(find "$output" -maxdepth 1 -name '*armeabi-v7a*.apk' -print -quit)"
+          test -f "$fire_tv"
+          test "$(unzip -Z1 "$fire_tv" | awk -F/ '$1 == "lib" && /\.so$/ { print $2 }' | sort -u)" = armeabi-v7a
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          test "$("$apkanalyzer" manifest application-id "$universal")" = "$APPLICATION_ID"
-          test "$("$apkanalyzer" manifest version-code "$universal")" = "$HOME_VERSION_CODE"
-          test "$("$apkanalyzer" manifest version-name "$universal")" = "$HOME_VERSION_NAME"
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          certificates=$("$apksigner" verify --print-certs "$universal")
-          printf '%s\n' "$certificates" | grep -Fx "Signer #1 certificate SHA-256 digest: $TV_SIGNER_SHA256"
+          for apk in "$universal" "$fire_tv"; do
+            test "$("$apkanalyzer" manifest application-id "$apk")" = "$APPLICATION_ID"
+            test "$("$apkanalyzer" manifest version-code "$apk")" = "$HOME_VERSION_CODE"
+            test "$("$apkanalyzer" manifest version-name "$apk")" = "$HOME_VERSION_NAME"
+            certificates=$("$apksigner" verify --print-certs "$apk")
+            printf '%s\n' "$certificates" | grep -Fx "Signer #1 certificate SHA-256 digest: $TV_SIGNER_SHA256"
+          done
           cp "$universal" "$RUNNER_TEMP/Nuvio-Home-TV.apk"
+          cp "$fire_tv" "$RUNNER_TEMP/Nuvio-Home-TV-armv7.apk"
       - name: Encrypt the APK and release metadata for the home server
         env:
           TV_ARTIFACT_RECIPIENT: ${{ vars.TV_ARTIFACT_RECIPIENT }}
@@ -125,14 +131,16 @@ jobs:
           import os
           from pathlib import Path
 
-          apk = Path("Nuvio-Home-TV.apk")
-          with apk.open("rb") as stream:
-              sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+          def apk_metadata(name):
+              apk = Path(name)
+              with apk.open("rb") as stream:
+                  return {"size": apk.stat().st_size, "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+
           release = {
               "versionName": os.environ["HOME_VERSION_NAME"],
               "versionCode": int(os.environ["HOME_VERSION_CODE"]),
-              "size": apk.stat().st_size,
-              "sha256": sha256,
+              **apk_metadata("Nuvio-Home-TV.apk"),
+              "armv7": apk_metadata("Nuvio-Home-TV-armv7.apk"),
               "applicationId": os.environ["APPLICATION_ID"],
               "signerSha256": os.environ["TV_SIGNER_SHA256"],
               "sourceSha": os.environ["GITHUB_SHA"],
@@ -144,7 +152,7 @@ jobs:
             https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
           printf '%s  %s\n' 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd age.tar.gz | sha256sum -c -
           tar -xzf age.tar.gz age/age
-          tar -cf - release.json Nuvio-Home-TV.apk | ./age/age -r "$TV_ARTIFACT_RECIPIENT" -o Nuvio-Home-TV.tar.age
+          tar -cf - release.json Nuvio-Home-TV.apk Nuvio-Home-TV-armv7.apk | ./age/age -r "$TV_ARTIFACT_RECIPIENT" -o Nuvio-Home-TV.tar.age
       - uses: actions/upload-artifact@v4
         with:
           name: Nuvio-Home-TV-encrypted
