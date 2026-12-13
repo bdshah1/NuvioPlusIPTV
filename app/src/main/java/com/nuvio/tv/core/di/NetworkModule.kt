@@ -251,6 +251,11 @@ object NetworkModule {
             val request = chain.request()
             val version = BuildConfig.NUVIO_BASE_VERSION.ifBlank { BuildConfig.VERSION_NAME }.ifBlank { "dev" } // Live TV fork: identify as the Nuvio version it is built on
             val newRequest = request.newBuilder()
+                .apply {
+                    if (request.url.host == "api.trakt.tv" && request.url.encodedPath.startsWith("/oauth/")) {
+                        url(request.url.newBuilder().scheme("https").host("auth.trakt.tv").build())
+                    }
+                }
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "Nuvio/$version")
                 .header("trakt-api-key", BuildConfig.TRAKT_CLIENT_ID)
