@@ -1,11 +1,8 @@
 name: Apply Kit
 
-# Upload nuvio-livetv-kit.zip to the root of the repo and this runs automatically.
+# Run manually after uploading nuvio-livetv-kit.zip to the root of the repo.
 # It unzips the kit over the repo, commits the result and removes the zip.
 on:
-  push:
-    paths:
-      - "nuvio-livetv-kit.zip"
   workflow_dispatch:
 
 permissions:
@@ -13,6 +10,7 @@ permissions:
 
 jobs:
   apply:
+    if: github.repository == 'homelessbrian/NuvioPlusIPTV'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

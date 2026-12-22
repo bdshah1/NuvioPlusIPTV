@@ -1,14 +1,19 @@
 name: Build Nuvio Home TV
 
 on:
-  push:
-    branches: [local-tv]
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Next private APK version code (greater than the current home feed)"
+        required: true
+        type: number
 
 permissions:
   contents: read
 
 jobs:
   apk:
+    if: github.event.repository.private && github.ref == 'refs/heads/local-tv'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment: nuvio-home-tv
@@ -17,12 +22,10 @@ jobs:
       BACKEND_URL: https://nuvio-apps.shahus.bid
       TV_SIGNER_SHA256: 7f0c4a1265b10f1a8500cd7bd6c89e3ce259398b93c4e125c05cdd2ccf015bc0
     steps:
-      - name: Check out the public source
-        run: |
-          git init
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
-          git checkout --detach FETCH_HEAD
+      - name: Check out the private source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
@@ -33,6 +36,8 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: Prepare Android SDK and app identity
+        env:
+          REQUESTED_VERSION_CODE: ${{ inputs.version_code }}
         run: |
           if [ ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1"
@@ -51,10 +56,10 @@ jobs:
           if len(version_codes) != 1 or len(version_names) != 1:
               raise SystemExit("Review the upstream base version before building.")
           base_code = int(version_codes[0]) * 100
-          version_code = 1_000_000 + int(os.environ["GITHUB_RUN_NUMBER"])
-          if version_code <= base_code or version_code > 2_100_000_000:
+          version_code = int(os.environ["REQUESTED_VERSION_CODE"])
+          if version_code <= max(base_code, 1000007) or version_code > 2_100_000_000:
               raise SystemExit("The home version code is outside the supported range.")
-          version_name = version_names[0].split("+", 1)[0] + f"+home.{version_code}"
+          version_name = f"1.2.0+home.{version_code}"
           with open(os.environ["GITHUB_ENV"], "a") as env:
               env.write(f"HOME_BUILD_OFFSET={version_code - base_code}\n")
               env.write(f"HOME_VERSION_CODE={version_code}\n")

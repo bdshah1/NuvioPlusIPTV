@@ -720,6 +720,7 @@ ${tabButtons}
     flex-shrink: 0;
   }
   .collapse-arrow.open { transform: rotate(90deg); }
+  [dir="rtl"] .collapse-arrow:not(.open) { transform: rotate(180deg); }
 
   /* ── Collection settings section ── */
   .col-settings {
@@ -1185,7 +1186,7 @@ ${LiveRowsWebPage.css()}
     </div>
   </div>
 
-${if (allowCatalogManagement) LiveRowsWebPage.sheetHtml() else ""}
+${if (allowCatalogManagement) LiveRowsWebPage.sheetHtml(context) else ""}
   <button class="btn btn-save" id="saveBtn" onclick="saveChanges()">${context.getString(R.string.web_btn_save)}</button>
 </div>
 

@@ -75,13 +75,28 @@ internal object VersionUtils {
         .toIntOrNull()
         ?.takeIf { it > 0 }
 
-    fun isRemoteNewer(remote: String?, local: String?): Boolean {
-        val remoteVersion = parse(remote) ?: return false
-        val localVersion = parse(local) ?: return false
-        homeBuildNumber(local)?.let { current ->
+    fun isRemoteNewer(remote: String?, local: String?, installedCode: Int = 0): Boolean {
+        val candidate = parse(remote) ?: return false
+        val current = parse(local) ?: return false
+        homeBuildNumber(local)?.let { currentBuild ->
             // Home releases are ordered by their own APK version code across upstream merges.
-            return homeBuildNumber(remote)?.let { it > current } ?: false
+            return homeBuildNumber(remote)?.let { it > currentBuild } ?: false
         }
-        return remoteVersion > localVersion
+        if (candidate <= current) return false
+
+        // A return APK keeps Stable's compiled version name. Android sees a higher
+        // manifest code, so rejoining Beta must skip tests already superseded by it.
+        if (installedCode > 0 && current.prerelease.isEmpty() &&
+            candidate.prerelease.size == 2 && candidate.prerelease.first() == "beta" &&
+            candidate.major == current.major && candidate.minor == current.minor &&
+            candidate.patch == current.patch + 1
+        ) {
+            val number = candidate.prerelease.last().toIntOrNull() ?: return false
+            // Keep in step with next_release in .github/scripts/update_version.py.
+            val code = candidate.major * 100_000_000 + candidate.minor * 1_000_000 +
+                candidate.patch * 1_000 + number * 2L - 1
+            return number in 1..499 && code > installedCode
+        }
+        return true
     }
 }
