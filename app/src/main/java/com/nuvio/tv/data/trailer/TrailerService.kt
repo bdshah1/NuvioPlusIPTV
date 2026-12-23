@@ -63,10 +63,10 @@ class TrailerService(
         maxTrailerVideoHeight = trailerHeightCap(trailerSettingsDataStore)
     )
 
-    // Cache: "title|year|tmdbId|type|maxHeight" -> trailer playback source (NEGATIVE_CACHE sentinel for misses).
+    // Cache successful playback sources by title, year, TMDB id, type and height.
     // The height is part of the key so toggling 4K trailers takes effect without a restart.
     private val cache = ConcurrentHashMap<String, TrailerPlaybackSource>()
-    private val NEGATIVE_CACHE = TrailerPlaybackSource(videoUrl = "")
+
     // Time-bound cache: youtubeVideoId -> resolved playback source (success-only)
     private val youtubeSourceCache = ConcurrentHashMap<String, CachedTrailerPlaybackSource>()
     // Extractions running right now, by the same key as youtubeSourceCache
@@ -77,6 +77,8 @@ class TrailerService(
      * title, so callers should not remember it as "no trailer".
      */
     fun isRateLimited(): Boolean = inAppYouTubeExtractor.isRateLimited()
+
+    fun rateLimitRemainingMs(): Long = inAppYouTubeExtractor.rateLimitRemainingMs()
 
     /**
      * Search for a trailer by title, year, tmdbId, and type.
@@ -108,9 +110,7 @@ class TrailerService(
         val cacheKey = "$title|$year|$tmdbId|$type|${maxTrailerVideoHeight()}"
 
         cache[cacheKey]?.let { cached ->
-            val hit = cached !== NEGATIVE_CACHE
-            Log.d(TAG, "Cache hit for $cacheKey: $hit")
-            return@withContext if (hit) cached else null
+            return@withContext cached
         }
 
         try {
@@ -130,19 +130,13 @@ class TrailerService(
                 return@withContext tmdbSource
             }
             Log.w(TAG, "TMDB path exhausted; no YouTube trailer key resolved for backend /trailer fallback")
-            // Only cache negative result if tmdbId was available — if null, enrichment
-            // may not have completed yet and a retry with tmdbId could succeed. A miss while
-            // YouTube is rate limiting says nothing about the title, so it isn't cached either.
-            if (tmdbId != null && !inAppYouTubeExtractor.isRateLimited()) {
-                cache[cacheKey] = NEGATIVE_CACHE
-            }
+            // A null also covers network and extraction failures; it is not proof of absence.
+            // Do not pin it across later Home or Details attempts.
             null
         } catch (e: kotlinx.coroutines.CancellationException) {
             // The detail screen cancels the previous trailer job every time it starts a new
             // one, so this is routine. Swallowing it returned null, which the caller cannot
-            // tell apart from "this title has no trailer" -- it wrote that null over a URL a
-            // later job had already resolved, and the NEGATIVE_CACHE line above pinned the
-            // miss for the rest of the process, so the trailer button stayed gone.
+            // tell apart from "this title has no trailer" and could overwrite a later result.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching trailer for $title: ${e.message}", e)

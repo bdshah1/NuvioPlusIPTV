@@ -2855,7 +2855,12 @@ private fun MetaDetailsContent(
                         hideMetaInfoImdb = !showStandardOverallRatings,
                         tmdbRating = tmdbRating.takeIf { showStandardOverallRatings },
                         showFullReleaseDate = showFullReleaseDate,
-                        trailerAvailable = trailerButtonEnabled && !trailerUrl.isNullOrBlank(),
+                        trailerAvailable = trailerButtonEnabled && (
+                            !trailerUrl.isNullOrBlank() ||
+                                ((com.nuvio.tv.core.build.AppFeaturePolicy.inAppTrailerPlaybackEnabled ||
+                                    com.nuvio.tv.core.build.AppFeaturePolicy.externalTrailerPlaybackEnabled) &&
+                                    (meta.trailerYtIds.any { it.isNotBlank() } || meta.trailerUrls.any { it.isNotBlank() }))
+                            ),
                         onTrailerClick = onTrailerButtonClick,
                         showRandomEpisodeButton = showRandomEpisodeButton,
                         onRandomEpisodeClick = {

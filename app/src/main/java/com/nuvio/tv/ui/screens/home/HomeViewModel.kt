@@ -299,7 +299,7 @@ class HomeViewModel @Inject constructor(
     )
     internal val truncatedRowCache = mutableMapOf<String, TruncatedRowCacheEntry>()
     internal val trailerPreviewLoadingIds = mutableSetOf<String>()
-    internal val trailerPreviewNegativeCache = mutableSetOf<String>()
+    internal val trailerPreviewNegativeCache = mutableMapOf<String, Long>()
     internal val trailerPreviewUrlsState = mutableStateMapOf<String, String>()
     internal val trailerPreviewAudioUrlsState = mutableStateMapOf<String, String>()
     internal val trailerPreviewYoutubeKeys = mutableMapOf<String, String>()
@@ -307,6 +307,11 @@ class HomeViewModel @Inject constructor(
     internal var activeTrailerPreviewItemId: String? = null
     internal var trailerPreviewRequestVersion: Long = 0L
     internal var trailerPreviewJob: Job? = null
+    internal data class TrailerPreviewRequest(
+        val itemId: String, val title: String, val releaseInfo: String?, val apiType: String,
+        val fallbackYtId: String?, val fallbackUrl: String?
+    )
+    internal var lastTrailerPreviewRequest: TrailerPreviewRequest? = null
     internal var currentTmdbSettings: TmdbSettings = TmdbSettings()
     internal var currentMdbListSettings: MDBListSettings = MDBListSettings()
     internal var heroEnrichmentJob: Job? = null
@@ -854,7 +859,29 @@ class HomeViewModel @Inject constructor(
         apiType = apiType
     )
 
-    fun onItemFocus(item: MetaPreview) = onItemFocusPipeline(item)
+    fun onItemFocus(item: MetaPreview) {
+        if (activeTrailerPreviewItemId != null && activeTrailerPreviewItemId != item.id) {
+            cancelTrailerPreview()
+        }
+        onItemFocusPipeline(item)
+    }
+
+    fun resumeTrailerPreview() {
+        if (!_uiState.value.focusedPosterBackdropTrailerEnabled) return
+        lastTrailerPreviewRequest?.let { request ->
+            requestTrailerPreviewPipeline(request.itemId, request.title, request.releaseInfo,
+                request.apiType, request.fallbackYtId, request.fallbackUrl)
+        }
+    }
+
+    fun cancelTrailerPreview(preserveForResume: Boolean = false) {
+        if (!preserveForResume) lastTrailerPreviewRequest = null
+        trailerPreviewRequestVersion++
+        trailerPreviewJob?.cancel()
+        trailerPreviewJob = null
+        trailerPreviewLoadingIds.clear()
+        activeTrailerPreviewItemId = null
+    }
 
     fun preloadAdjacentItem(item: MetaPreview) = preloadAdjacentItemPipeline(item)
 

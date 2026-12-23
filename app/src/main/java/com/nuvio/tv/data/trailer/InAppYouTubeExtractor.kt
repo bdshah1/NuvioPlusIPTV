@@ -266,6 +266,8 @@ class InAppYouTubeExtractor internal constructor(
      */
     fun isRateLimited(): Boolean = rateLimitGate.isBlocked()
 
+    fun rateLimitRemainingMs(): Long = rateLimitGate.remainingMs()
+
     /**
      * Returns cached watch config, fetching from watch page only if:
      *  - No cached config exists yet (first call)

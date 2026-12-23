@@ -343,13 +343,12 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     catalogUpdateComputing = false
     catalogUpdateDirty = false
     catalogUpdateDirtyImmediate = false
-    trailerPreviewLoadingIds.clear()
+    cancelTrailerPreview()
     trailerPreviewNegativeCache.clear()
     trailerPreviewUrlsState.clear()
     trailerPreviewAudioUrlsState.clear()
     trailerPreviewYoutubeKeys.clear()
     activeTrailerPreviewItemId = null
-    trailerPreviewRequestVersion = 0L
     prefetchedExternalMetaIds.clear()
     externalMetaPrefetchInFlightIds.clear()
     externalMetaPrefetchJob?.cancel()

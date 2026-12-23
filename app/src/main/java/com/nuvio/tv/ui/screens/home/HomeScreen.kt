@@ -98,13 +98,18 @@ fun HomeScreen(
     onDownloadCatalogSeries: ((MetaPreview, String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled) {
+        if (!uiState.focusedPosterBackdropTrailerEnabled) viewModel.cancelTrailerPreview()
+    }
 
     // Home was the only major screen without a lifecycle observer, so nothing ever told it to
     // look at its catalogs again.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) viewModel.cancelTrailerPreview(preserveForResume = true)
             if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.resumeTrailerPreview()
                 viewModel.beginShuffleHomeVisit()
                 viewModel.refreshHomeCatalogsIfStale()
                 viewModel.refreshContinueWatchingIfReleased()
@@ -112,7 +117,10 @@ fun HomeScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            viewModel.cancelTrailerPreview()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
     val initialCwResolved by viewModel.initialCwResolved.collectAsStateWithLifecycle()
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsStateWithLifecycle()
@@ -637,6 +645,7 @@ private fun ClassicHomeRoute(
         onRequestTrailerPreview = { item ->
             viewModel.requestTrailerPreview(item)
         },
+        onCancelTrailerPreview = { viewModel.cancelTrailerPreview() },
         onItemFocus = { item ->
             viewModel.onItemFocus(item)
         },
@@ -846,6 +855,7 @@ private fun ModernHomeRoute(
         onContinueWatchingPlayManually = onContinueWatchingPlayManually,
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onRequestTrailerPreview = requestTrailerPreview,
+        onCancelTrailerPreview = { viewModel.cancelTrailerPreview() },
         onLoadMoreCatalog = loadMoreCatalog,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }

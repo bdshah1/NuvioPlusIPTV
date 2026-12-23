@@ -3288,7 +3288,7 @@ class MetaDetailsViewModel @Inject constructor(
         return meta.copy(trailers = listOf(MetaTrailer(type = "Trailer", ytId = key)) + meta.trailers)
     }
 
-    private fun fetchTrailerUrl() {
+    private fun fetchTrailerUrl(playWhenReady: Boolean = false) {
         if (isServerItem) return
         if (trailerHandoffActive) return
         val meta = _uiState.value.meta ?: return
@@ -3297,6 +3297,11 @@ class MetaDetailsViewModel @Inject constructor(
         trailerFetchJob = viewModelScope.launch {
             _uiState.update { state ->
                 if (state.isTrailerLoading) state else state.copy(isTrailerLoading = true)
+            }
+
+            if (playWhenReady) {
+                val remaining = trailerService.rateLimitRemainingMs()
+                if (remaining > 0) delay(remaining + 250L)
             }
 
             val year = meta.releaseInfo?.let { info ->
@@ -3361,6 +3366,11 @@ class MetaDetailsViewModel @Inject constructor(
                         isTrailerLoading = false
                     )
                 }
+            }
+
+            if (!url.isNullOrBlank() && playWhenReady) {
+                handleTrailerButtonClick()
+                return@launch
             }
 
             if (url != null && isPlayButtonFocused && AppFeaturePolicy.inAppTrailerPlaybackEnabled && !trailerUrlIsExternal) {
@@ -3430,7 +3440,10 @@ class MetaDetailsViewModel @Inject constructor(
 
     private fun handleTrailerButtonClick() {
         val state = _uiState.value
-        if (state.trailerUrl.isNullOrBlank()) return
+        if (state.trailerUrl.isNullOrBlank()) {
+            if (!state.isTrailerLoading) fetchTrailerUrl(playWhenReady = true)
+            return
+        }
         if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) {
             openExternalTrailer(state.trailerUrl)
             return

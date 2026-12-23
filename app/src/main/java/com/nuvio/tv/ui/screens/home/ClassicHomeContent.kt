@@ -109,6 +109,7 @@ fun ClassicHomeContent(
     isCatalogItemWatched: (MetaPreview) -> Boolean = { false },
     onCatalogItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
     onRequestTrailerPreview: (MetaPreview) -> Unit,
+    onCancelTrailerPreview: () -> Unit,
     onItemFocus: (MetaPreview) -> Unit = {},
     catalogSeeAllLabel: String? = null,
     onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
@@ -385,10 +386,17 @@ fun ClassicHomeContent(
 
     // Track focused catalog item for trailer preview requests (mirrors ModernHomeContent behavior).
     var focusedCatalogItem by remember { mutableStateOf<MetaPreview?>(null) }
-    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled) {
-        if (!uiState.focusedPosterBackdropTrailerEnabled) return@LaunchedEffect
+    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, contentHasFocus.value) {
+        if (!uiState.focusedPosterBackdropTrailerEnabled || !contentHasFocus.value) {
+            onCancelTrailerPreview()
+            return@LaunchedEffect
+        }
         snapshotFlow { focusedCatalogItem }.collectLatest { item ->
-            if (item == null) return@collectLatest
+            if (item == null) {
+                onCancelTrailerPreview()
+                return@collectLatest
+            }
+            onCancelTrailerPreview()
             if (stableTrailerPreviewUrls.value.containsKey(item.id)) return@collectLatest
             delay(150)
             if (focusedCatalogItem?.id != item.id) return@collectLatest

@@ -136,6 +136,7 @@ fun ModernHomeContent(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = {},
     showContinueWatchingManualPlayOption: Boolean = false,
     onRequestTrailerPreview: (String, String, String?, String) -> Unit,
+    onCancelTrailerPreview: () -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit,
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
@@ -392,22 +393,28 @@ fun ModernHomeContent(
         LaunchedEffect(
             focusedCatalogSelection.value?.focusKey,
             effectiveAutoplayEnabled,
-            verticalRowListState.isScrollInProgress
+            verticalRowListState.isScrollInProgress,
+            contentHasFocus.value,
+            isSidebarExpanded.value
         ) {
-            if (!effectiveAutoplayEnabled) {
+            if (!effectiveAutoplayEnabled || !contentHasFocus.value || isSidebarExpanded.value ||
+                verticalRowListState.isScrollInProgress) {
+                onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
-            if (verticalRowListState.isScrollInProgress) return@LaunchedEffect
             val selection = focusedCatalogSelection.value ?: run {
+                onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
             val payload = selection.payload as? ModernPayload.Catalog ?: run {
+                onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
             if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
+            onCancelTrailerPreview()
             delay(150)
             if (focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
             onRequestTrailerPreview(
