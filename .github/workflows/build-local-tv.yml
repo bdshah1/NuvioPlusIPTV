@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   apk:
-    if: github.event_name == 'workflow_dispatch' && github.event.repository.private && github.repository == 'bdshah1/Nuvio-Plus-Home-TV' && github.ref == 'refs/heads/local-tv'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'bdshah1/NuvioPlusIPTV' && github.ref == 'refs/heads/local-tv'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment: nuvio-home-tv
@@ -22,7 +22,7 @@ jobs:
       BACKEND_URL: https://nuvio-apps.shahus.bid
       CI_USE_DEBUG_SIGNING: "true"
     steps:
-      - name: Check out the private source
+      - name: Check out the source
         uses: actions/checkout@v4
         with:
           persist-credentials: false
