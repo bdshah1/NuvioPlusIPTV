@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   apk:
-    if: github.event.repository.private && github.ref == 'refs/heads/local-tv'
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private && github.repository == 'bdshah1/Nuvio-Plus-Home-TV' && github.ref == 'refs/heads/local-tv'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment: nuvio-home-tv
@@ -98,6 +98,13 @@ jobs:
             printf 'DOVI_NATIVE_ENABLED=true\nDOVI_EXTRACTOR_HOOK_READY=true\nDOVI_ENABLE_REAL_LINK=true\nDOVI_LIBDOVI_PREBUILT_ROOT=DV7/libdovi\n'
           } >> local.properties
           cp local.properties local.dev.properties
+      - name: Test trailer retry and rate limit behavior
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testFullReleaseUnitTest --stacktrace \
+            --tests 'com.nuvio.tv.ui.screens.home.TrailerPreviewRetryPolicyTest' \
+            --tests 'com.nuvio.tv.data.trailer.TrailerServiceRateLimitTest' \
+            -PlivetvBuildNumber="$HOME_BUILD_OFFSET" -PlivetvVersionName="$HOME_VERSION_NAME"
       - name: Build and verify signed APK
         run: |
           set -euo pipefail
