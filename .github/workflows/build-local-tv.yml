@@ -20,7 +20,7 @@ jobs:
     env:
       APPLICATION_ID: bid.shahus.nuviohome.tv
       BACKEND_URL: https://nuvio-apps.shahus.bid
-      TV_SIGNER_SHA256: 7f0c4a1265b10f1a8500cd7bd6c89e3ce259398b93c4e125c05cdd2ccf015bc0
+      CI_USE_DEBUG_SIGNING: "true"
     steps:
       - name: Check out the private source
         uses: actions/checkout@v4
@@ -68,25 +68,14 @@ jobs:
           label = Path("app/src/full/res/values/livetv_app_name.xml")
           label.write_text(label.read_text().replace(">Nuvio + IPTV<", ">Nuvio Home TV<"))
           PY
-      - name: Configure local backend and signing
+      - name: Configure local backend
         env:
-          NUVIO_BACKEND_KEY: ${{ secrets.NUVIO_BACKEND_KEY }}
-          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
-          TV_KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
-          TV_KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+          NUVIO_BACKEND_KEY: ${{ vars.NUVIO_BACKEND_KEY }}
+          TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
         run: |
           set -euo pipefail
           umask 077
-          : "${NUVIO_BACKEND_KEY:?}" "${TV_KEYSTORE_BASE64:?}" "${TV_KEYSTORE_PASSWORD:?}"
-          printf '%s' "$TV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nuvio-home-tv.p12"
-          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/nuvio-home-tv.p12" \
-            -storepass:env TV_KEYSTORE_PASSWORD -alias nuvio-home-tv >/dev/null
-          {
-            printf 'NUVIO_RELEASE_STORE_FILE=%s\n' "$RUNNER_TEMP/nuvio-home-tv.p12"
-            printf 'NUVIO_RELEASE_KEY_ALIAS=nuvio-home-tv\n'
-            printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "$TV_KEYSTORE_PASSWORD"
-            printf 'NUVIO_RELEASE_STORE_PASSWORD=%s\n' "$TV_KEYSTORE_PASSWORD"
-          } >> "$GITHUB_ENV"
+          : "${NUVIO_BACKEND_KEY:?}" "${TRAKT_CLIENT_ID:?}"
           {
             printf 'NUVIO_SUPABASE_URL=%s\n' "$BACKEND_URL"
             printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_BACKEND_KEY"
@@ -123,6 +112,7 @@ jobs:
           test "$(unzip -Z1 "$fire_tv" | awk -F/ '$1 == "lib" && /\.so$/ { print $2 }' | sort -u)" = armeabi-v7a
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          temporary_signer=
           for apk in "$universal" "$fire_tv"; do
             actual_id=$("$apkanalyzer" manifest application-id "$apk")
             actual_code=$("$apkanalyzer" manifest version-code "$apk")
@@ -133,11 +123,12 @@ jobs:
             test "$actual_version" = "$HOME_VERSION_NAME"
             certificates=$("$apksigner" verify --print-certs "$apk")
             signer_digests=$(printf '%s\n' "$certificates" | awk '/certificate SHA-256 digest:/ { print tolower($NF) }' | sort -u)
-            if [ "$signer_digests" != "$TV_SIGNER_SHA256" ]; then
-              echo 'The APK signing certificate differs from the installed home app.' >&2
-              exit 1
-            fi
+            [[ "$signer_digests" =~ ^[0-9a-f]{64}$ ]]
+            if [ -z "$temporary_signer" ]; then temporary_signer="$signer_digests"; fi
+            test "$signer_digests" = "$temporary_signer"
+            test "$signer_digests" != 7f0c4a1265b10f1a8500cd7bd6c89e3ce259398b93c4e125c05cdd2ccf015bc0
           done
+          printf 'TEMPORARY_SIGNER_SHA256=%s\n' "$temporary_signer" >> "$GITHUB_ENV"
           cp "$universal" "$RUNNER_TEMP/Nuvio-Home-TV.apk"
           cp "$fire_tv" "$RUNNER_TEMP/Nuvio-Home-TV-armv7.apk"
       - name: Encrypt the APK and release metadata for the home server
@@ -164,7 +155,8 @@ jobs:
               **apk_metadata("Nuvio-Home-TV.apk"),
               "armv7": apk_metadata("Nuvio-Home-TV-armv7.apk"),
               "applicationId": os.environ["APPLICATION_ID"],
-              "signerSha256": os.environ["TV_SIGNER_SHA256"],
+              "signerSha256": os.environ["TEMPORARY_SIGNER_SHA256"],
+              "requiresLocalSigning": True,
               "sourceSha": os.environ["GITHUB_SHA"],
               "runId": os.environ["GITHUB_RUN_ID"],
           }
