@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -160,6 +161,7 @@ fun ModernHomeContent(
     val sidebarExpanded = LocalSidebarExpanded.current
     val isSidebarExpanded = remember(sidebarExpanded) { derivedStateOf { sidebarExpanded } }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val trailerLifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val useLandscapePosters = uiState.modernLandscapePostersEnabled
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
     val presentation = modernPresentation
@@ -395,9 +397,11 @@ fun ModernHomeContent(
             effectiveAutoplayEnabled,
             verticalRowListState.isScrollInProgress,
             contentHasFocus.value,
-            isSidebarExpanded.value
+            isSidebarExpanded.value,
+            trailerLifecycleState
         ) {
-            if (!effectiveAutoplayEnabled || !contentHasFocus.value || isSidebarExpanded.value ||
+            if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
+                !effectiveAutoplayEnabled || !contentHasFocus.value || isSidebarExpanded.value ||
                 verticalRowListState.isScrollInProgress) {
                 onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
@@ -414,9 +418,11 @@ fun ModernHomeContent(
                 return@LaunchedEffect
             }
             if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
+            lastRequestedTrailerFocusKey = null
             onCancelTrailerPreview()
             delay(150)
-            if (focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
+            if (focusedCatalogSelection.value?.focusKey != selection.focusKey ||
+                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
             onRequestTrailerPreview(
                 payload.itemId,
                 payload.trailerTitle,

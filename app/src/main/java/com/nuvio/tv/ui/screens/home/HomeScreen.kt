@@ -107,7 +107,7 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) viewModel.cancelTrailerPreview(preserveForResume = true)
+            if (event == Lifecycle.Event.ON_PAUSE) viewModel.pauseTrailerPreview()
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.resumeTrailerPreview()
                 viewModel.beginShuffleHomeVisit()

@@ -20,7 +20,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -386,8 +389,11 @@ fun ClassicHomeContent(
 
     // Track focused catalog item for trailer preview requests (mirrors ModernHomeContent behavior).
     var focusedCatalogItem by remember { mutableStateOf<MetaPreview?>(null) }
-    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, contentHasFocus.value) {
-        if (!uiState.focusedPosterBackdropTrailerEnabled || !contentHasFocus.value) {
+    val trailerLifecycleOwner = LocalLifecycleOwner.current
+    val trailerLifecycleState by trailerLifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, contentHasFocus.value, trailerLifecycleState) {
+        if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !uiState.focusedPosterBackdropTrailerEnabled || !contentHasFocus.value) {
             onCancelTrailerPreview()
             return@LaunchedEffect
         }
@@ -399,7 +405,8 @@ fun ClassicHomeContent(
             onCancelTrailerPreview()
             if (stableTrailerPreviewUrls.value.containsKey(item.id)) return@collectLatest
             delay(150)
-            if (focusedCatalogItem?.id != item.id) return@collectLatest
+            if (focusedCatalogItem?.id != item.id ||
+                !trailerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@collectLatest
             latestOnRequestTrailerPreview(item)
         }
     }
@@ -418,6 +425,8 @@ fun ClassicHomeContent(
 
     val handleHeroFocus: (MetaPreview) -> Unit = remember(uiState.classicFocusGradientEnabled) {
         { item ->
+            focusedCatalogItem = null
+            onCancelTrailerPreview()
             currentFocusSnapshot.rowIndex = -2
             currentFocusSnapshot.itemIndex = 0
             currentFocusSnapshot.rowKey = "hero_carousel"
@@ -688,6 +697,8 @@ fun ClassicHomeContent(
                         else -> -1
                     },
                     onItemFocused = { itemIndex ->
+                        focusedCatalogItem = null
+                        onCancelTrailerPreview()
                         currentFocusSnapshot.rowIndex = -1
                         currentFocusSnapshot.itemIndex = itemIndex
                         currentFocusSnapshot.rowKey = "continue_watching"
@@ -772,6 +783,8 @@ fun ClassicHomeContent(
                     rowFocusRequester = upcomingRowFocusRequester,
                     lastFocusedIndexState = lastFocusedUpcomingIndex,
                     onItemFocused = { itemIndex ->
+                        focusedCatalogItem = null
+                        onCancelTrailerPreview()
                         currentFocusSnapshot.rowIndex = -1
                         currentFocusSnapshot.itemIndex = itemIndex
                         currentFocusSnapshot.rowKey = "upcoming_section"
@@ -934,6 +947,8 @@ fun ClassicHomeContent(
                         focusedItemIndex = collectionFocusedItemIndex,
                         rowFocusRequester = rowFocusRequesters.getOrPut(collectionKey) { FocusRequester() },
                         onItemFocused = { itemIndex ->
+                            focusedCatalogItem = null
+                            onCancelTrailerPreview()
                             if (restoringFocus) restoringFocus = false
                             currentFocusSnapshot.rowIndex = index
                             currentFocusSnapshot.itemIndex = itemIndex

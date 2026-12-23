@@ -649,7 +649,10 @@ fun MetaDetailsScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            viewModel.onEvent(MetaDetailsEvent.OnLifecyclePause)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current

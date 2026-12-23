@@ -472,7 +472,7 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
     fallbackYtId: String? = null,
     fallbackUrl: String? = null
 ) {
-    if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
+    if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || !trailerPreviewForeground) return
     if (ServerItemRef.isServerId(itemId)) {
         cancelTrailerPreview()
         return
@@ -482,9 +482,6 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
     if (coalesceTrailerPreview(activeTrailerPreviewItemId, itemId, trailerPreviewJob?.isActive == true)) return
     cancelTrailerPreview()
     activeTrailerPreviewItemId = itemId
-    lastTrailerPreviewRequest = HomeViewModel.TrailerPreviewRequest(
-        itemId, title, releaseInfo, apiType, fallbackYtId, fallbackUrl
-    )
     if (trailerPreviewUrlsState.containsKey(itemId)) return
 
     val catalogItem = if (fallbackYtId == null || fallbackUrl == null) findCatalogItemById(itemId) else null
@@ -1094,7 +1091,7 @@ internal fun HomeViewModel.updateCatalogItemImdbRating(itemId: String, rating: F
     }
 }
 
-private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) {
+private suspend fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) {
     enrichmentMergedIds.add(itemId)
     val incomingTrailerYtIds = meta.trailerYtIds
     val incomingTrailerUrls = meta.trailerUrls
@@ -1134,14 +1131,17 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
         addEnrichedPreview(itemId, enriched)
     }
 
-    // If external meta brought new trailerYtIds and the item has no trailer resolved yet, retry.
-    // Only retry if this item is currently focused — avoid prefetching trailers for adjacent items.
-    if ((incomingTrailerYtIds.isNotEmpty() || incomingTrailerUrls.isNotEmpty()) && !trailerPreviewUrlsState.containsKey(itemId) && activeTrailerPreviewItemId == itemId) {
-        trailerPreviewNegativeCache.remove(itemId)
-        // Restart with the newly enriched metadata, cancelling the old attempt first.
-        cancelTrailerPreview()
-        val currentItem = findCatalogItemById(itemId) ?: findVodCard(itemId) ?: return
-        requestTrailerPreviewPipeline(currentItem)
+    // Enrichment can complete on IO. Re-check focus and lifecycle on Main before changing
+    // request ownership, so a late result cannot cancel a newer focused item.
+    withContext(Dispatchers.Main.immediate) {
+        if (trailerPreviewForeground &&
+            (incomingTrailerYtIds.isNotEmpty() || incomingTrailerUrls.isNotEmpty()) &&
+            !trailerPreviewUrlsState.containsKey(itemId) && activeTrailerPreviewItemId == itemId) {
+            val currentItem = findCatalogItemById(itemId) ?: findVodCard(itemId) ?: return@withContext
+            trailerPreviewNegativeCache.remove(itemId)
+            cancelTrailerPreview()
+            requestTrailerPreviewPipeline(currentItem)
+        }
     }
 }
 

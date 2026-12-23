@@ -94,16 +94,6 @@ class TrailerServiceRateLimitTest {
     }
 
     @Test
-    fun `ordinary extraction failure can recover on a later lookup`() = runTest {
-        coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
-        assertNull(lookup())
-
-        coEvery { extractor.extractPlaybackSource(any(), any()) } returns
-            TrailerPlaybackSource(videoUrl = "https://cdn.example/recovered.mp4")
-        assertEquals("https://cdn.example/recovered.mp4", lookup()?.videoUrl)
-    }
-
-    @Test
     fun `a miss while rate limited is not cached as no trailer`() = runTest {
         every { extractor.isRateLimited() } returns true
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
@@ -118,14 +108,14 @@ class TrailerServiceRateLimitTest {
     }
 
     @Test
-    fun `a miss without rate limiting is still cached`() = runTest {
+    fun `ordinary extraction failure can recover on a later lookup`() = runTest {
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
         assertNull(lookup())
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns
             TrailerPlaybackSource(videoUrl = "https://cdn.example/trailer.mp4")
 
-        assertNull(lookup())
-        coVerify(exactly = 3) { extractor.extractPlaybackSource(any(), any()) }
+        assertEquals("https://cdn.example/trailer.mp4", lookup()?.videoUrl)
+        coVerify(exactly = 4) { extractor.extractPlaybackSource(any(), any()) }
     }
 
     @Test

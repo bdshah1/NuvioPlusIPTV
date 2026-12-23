@@ -170,6 +170,8 @@ class MetaDetailsViewModel @Inject constructor(
 
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
+    private data class PendingManualTrailer(val itemId: String, val apiType: String, val profileId: Int)
+    private var pendingManualTrailer: PendingManualTrailer? = null
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -211,6 +213,11 @@ class MetaDetailsViewModel @Inject constructor(
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
     init {
+        viewModelScope.launch {
+            profileManager.activeProfileId.collect { profileId ->
+                if (pendingManualTrailer?.profileId != profileId) pendingManualTrailer = null
+            }
+        }
         applyTrailerHandoff()
         posterOptions.bind(viewModelScope)
         observeMetaViewSettings()
@@ -3294,6 +3301,10 @@ class MetaDetailsViewModel @Inject constructor(
         val meta = _uiState.value.meta ?: return
 
         trailerFetchJob?.cancel()
+        pendingManualTrailer?.let { pending ->
+            if (pending.itemId != meta.id || pending.apiType != meta.apiType ||
+                pending.profileId != profileManager.activeProfileId.value) pendingManualTrailer = null
+        }
         trailerFetchJob = viewModelScope.launch {
             _uiState.update { state ->
                 if (state.isTrailerLoading) state else state.copy(isTrailerLoading = true)
@@ -3368,7 +3379,13 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             }
 
-            if (!url.isNullOrBlank() && playWhenReady) {
+            val pending = pendingManualTrailer
+            val currentMeta = _uiState.value.meta
+            val playRequested = pending != null && pending.itemId == meta.id && pending.apiType == meta.apiType &&
+                currentMeta?.id == meta.id && currentMeta?.apiType == meta.apiType &&
+                pending.profileId == profileManager.activeProfileId.value
+            pendingManualTrailer = null
+            if (!url.isNullOrBlank() && playRequested) {
                 handleTrailerButtonClick()
                 return@launch
             }
@@ -3428,6 +3445,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun handleLifecyclePause() {
+        pendingManualTrailer = null
         idleTimerJob?.cancel()
         isPlayButtonFocused = false
         dismissSharedTrailerOverlay()
@@ -3441,6 +3459,8 @@ class MetaDetailsViewModel @Inject constructor(
     private fun handleTrailerButtonClick() {
         val state = _uiState.value
         if (state.trailerUrl.isNullOrBlank()) {
+            val meta = state.meta ?: return
+            pendingManualTrailer = PendingManualTrailer(meta.id, meta.apiType, profileManager.activeProfileId.value)
             if (!state.isTrailerLoading) fetchTrailerUrl(playWhenReady = true)
             return
         }
@@ -3627,6 +3647,7 @@ class MetaDetailsViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         idleTimerJob?.cancel()
+        pendingManualTrailer = null
         trailerFetchJob?.cancel()
         nextToWatchJob?.cancel()
     }

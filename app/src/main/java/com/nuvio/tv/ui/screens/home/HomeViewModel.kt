@@ -307,11 +307,7 @@ class HomeViewModel @Inject constructor(
     internal var activeTrailerPreviewItemId: String? = null
     internal var trailerPreviewRequestVersion: Long = 0L
     internal var trailerPreviewJob: Job? = null
-    internal data class TrailerPreviewRequest(
-        val itemId: String, val title: String, val releaseInfo: String?, val apiType: String,
-        val fallbackYtId: String?, val fallbackUrl: String?
-    )
-    internal var lastTrailerPreviewRequest: TrailerPreviewRequest? = null
+    internal var trailerPreviewForeground = true
     internal var currentTmdbSettings: TmdbSettings = TmdbSettings()
     internal var currentMdbListSettings: MDBListSettings = MDBListSettings()
     internal var heroEnrichmentJob: Job? = null
@@ -866,16 +862,16 @@ class HomeViewModel @Inject constructor(
         onItemFocusPipeline(item)
     }
 
-    fun resumeTrailerPreview() {
-        if (!_uiState.value.focusedPosterBackdropTrailerEnabled) return
-        lastTrailerPreviewRequest?.let { request ->
-            requestTrailerPreviewPipeline(request.itemId, request.title, request.releaseInfo,
-                request.apiType, request.fallbackYtId, request.fallbackUrl)
-        }
+    fun pauseTrailerPreview() {
+        trailerPreviewForeground = false
+        cancelTrailerPreview()
     }
 
-    fun cancelTrailerPreview(preserveForResume: Boolean = false) {
-        if (!preserveForResume) lastTrailerPreviewRequest = null
+    fun resumeTrailerPreview() {
+        trailerPreviewForeground = true
+    }
+
+    fun cancelTrailerPreview() {
         trailerPreviewRequestVersion++
         trailerPreviewJob?.cancel()
         trailerPreviewJob = null
