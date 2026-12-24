@@ -395,7 +395,6 @@ fun ModernHomeContent(
         LaunchedEffect(
             focusedCatalogSelection.value?.focusKey,
             effectiveAutoplayEnabled,
-            uiState.focusedPosterBackdropExpandDelaySeconds,
             verticalRowListState.isScrollInProgress,
             contentHasFocus.value,
             isSidebarExpanded.value,
@@ -421,7 +420,7 @@ fun ModernHomeContent(
             if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
             lastRequestedTrailerFocusKey = null
             onCancelTrailerPreview()
-            delay(trailerPreviewFocusDwellMs(uiState.focusedPosterBackdropExpandDelaySeconds))
+            delay(TRAILER_PREVIEW_FOCUS_DWELL_MS)
             if (focusedCatalogSelection.value?.focusKey != selection.focusKey ||
                 !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
             onRequestTrailerPreview(

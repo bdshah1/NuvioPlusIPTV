@@ -10,5 +10,5 @@ internal fun trailerPreviewRetryDelay(attempt: Int, cooldownRemainingMs: Long): 
     return maxOf(60_000L shl (attempt - 1), cooldownRemainingMs + 250L)
 }
 
-internal fun trailerPreviewFocusDwellMs(delaySeconds: Int): Long =
-    (delaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
+// The Home pipeline adds its existing 180 ms debounce: 820 + 180 = 1,000 ms.
+internal const val TRAILER_PREVIEW_FOCUS_DWELL_MS = 820L
