@@ -391,7 +391,7 @@ fun ClassicHomeContent(
     var focusedCatalogItem by remember { mutableStateOf<MetaPreview?>(null) }
     val trailerLifecycleOwner = LocalLifecycleOwner.current
     val trailerLifecycleState by trailerLifecycleOwner.lifecycle.currentStateFlow.collectAsState()
-    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, contentHasFocus.value, trailerLifecycleState) {
+    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, uiState.focusedPosterBackdropExpandDelaySeconds, contentHasFocus.value, trailerLifecycleState) {
         if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
             !uiState.focusedPosterBackdropTrailerEnabled || !contentHasFocus.value) {
             onCancelTrailerPreview()
@@ -404,7 +404,7 @@ fun ClassicHomeContent(
             }
             onCancelTrailerPreview()
             if (stableTrailerPreviewUrls.value.containsKey(item.id)) return@collectLatest
-            delay(150)
+            delay(trailerPreviewFocusDwellMs(uiState.focusedPosterBackdropExpandDelaySeconds))
             if (focusedCatalogItem?.id != item.id ||
                 !trailerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@collectLatest
             latestOnRequestTrailerPreview(item)

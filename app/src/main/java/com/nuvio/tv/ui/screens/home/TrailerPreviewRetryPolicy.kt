@@ -9,3 +9,6 @@ internal fun trailerPreviewRetryDelay(attempt: Int, cooldownRemainingMs: Long): 
     require(attempt in 1..3)
     return maxOf(60_000L shl (attempt - 1), cooldownRemainingMs + 250L)
 }
+
+internal fun trailerPreviewFocusDwellMs(delaySeconds: Int): Long =
+    (delaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)

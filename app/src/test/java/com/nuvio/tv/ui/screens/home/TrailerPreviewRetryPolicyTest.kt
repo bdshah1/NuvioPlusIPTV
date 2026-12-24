@@ -12,6 +12,12 @@ class TrailerPreviewRetryPolicyTest {
         assertFalse(coalesceTrailerPreview("a", "a", false))
     }
 
+    @Test fun previewDwellUsesConfiguredSecondsWithMinimumDebounce() {
+        assertEquals(150L, trailerPreviewFocusDwellMs(-1))
+        assertEquals(150L, trailerPreviewFocusDwellMs(0))
+        assertEquals(2_000L, trailerPreviewFocusDwellMs(2))
+    }
+
     @Test fun retriesAreBoundedAndRespectTheSharedCooldown() {
         assertEquals(60_000L, trailerPreviewRetryDelay(1, 0))
         assertEquals(120_000L, trailerPreviewRetryDelay(2, 0))
