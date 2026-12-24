@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.viewModelScope
@@ -478,29 +479,28 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
         return
     }
 
-    // A duplicate focus must not invalidate the job already resolving this item.
-    if (coalesceTrailerPreview(activeTrailerPreviewItemId, itemId, trailerPreviewJob?.isActive == true)) return
+    // One attempt per focus visit. A failed preview leaves the poster in place until focus moves.
+    if (coalesceTrailerPreview(activeTrailerPreviewItemId, itemId)) return
     cancelTrailerPreview()
     activeTrailerPreviewItemId = itemId
     if (trailerPreviewUrlsState.containsKey(itemId)) return
 
-    val catalogItem = if (fallbackYtId == null || fallbackUrl == null) findCatalogItemById(itemId) else null
-    val resolvedFallbackYtId = fallbackYtId ?: catalogItem?.trailerYtIds?.firstOrNull()
-    val resolvedFallbackUrl = fallbackUrl ?: catalogItem?.trailerUrls?.firstOrNull()
     val requestVersion = trailerPreviewRequestVersion
     trailerPreviewLoadingIds.add(itemId)
     trailerPreviewJob = viewModelScope.launch {
         try {
             delay(remainingStartupGraceMs() + 180L)
-            val pendingBackoff = (trailerPreviewNegativeCache[itemId] ?: 0L) - android.os.SystemClock.elapsedRealtime()
-            if (pendingBackoff > 0) delay(pendingBackoff)
-            // Null is ambiguous (including network failures). Retry a small number of times,
-            // honoring the shared extractor's full cooldown before each attempt.
-            for (attempt in 0..3) {
-                if (attempt > 0) {
-                    delay(trailerPreviewRetryDelay(attempt, trailerService.rateLimitRemainingMs()))
-                }
-                val source = withContext(Dispatchers.IO) {
+            // Use any metadata that arrived during the dwell without restarting the request.
+            val catalogItem = findCatalogItemById(itemId) ?: findVodCard(itemId)
+            val directUrl = catalogItem?.trailerUrls?.firstOrNull()?.takeIf(String::isNotBlank)
+                ?: fallbackUrl?.takeIf(String::isNotBlank)
+            val youtubeId = catalogItem?.trailerYtIds?.firstOrNull()?.takeIf(String::isNotBlank)
+                ?: fallbackYtId?.takeIf(String::isNotBlank)
+            val retryAt = trailerPreviewNegativeCache[itemId] ?: 0L
+            val source = if (retryAt > SystemClock.elapsedRealtime()) {
+                directUrl?.let { TrailerPlaybackSource(videoUrl = it) } ?: return@launch
+            } else {
+                withContext(Dispatchers.IO) {
                     val tmdbId = try {
                         tmdbService.ensureTmdbId(itemId, apiType)
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -510,28 +510,26 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
                     }
                     trailerService.getTrailerPlaybackSource(
                         title = title, year = extractYear(releaseInfo), tmdbId = tmdbId, type = apiType
-                    ) ?: resolvedFallbackUrl?.let { TrailerPlaybackSource(videoUrl = it) }
-                        ?: resolvedFallbackYtId?.let { ytId ->
-                            trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
-                                youtubeUrl = "https://www.youtube.com/watch?v=$ytId",
-                                title = title, year = extractYear(releaseInfo)
-                            )
-                        }
+                    ) ?: directUrl?.let { TrailerPlaybackSource(videoUrl = it) }
+                        ?: youtubeId?.let { ytId ->
+                        trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
+                            youtubeUrl = "https://www.youtube.com/watch?v=$ytId",
+                            title = title, year = extractYear(releaseInfo)
+                        )
+                    }
                 }
-                if (trailerPreviewRequestVersion != requestVersion || activeTrailerPreviewItemId != itemId) return@launch
-                if (source != null && source.videoUrl.isNotBlank()) {
-                    trailerPreviewNegativeCache.remove(itemId)
-                    trailerPreviewUrlsState[itemId] = source.videoUrl
-                    source.youtubeKey?.let { trailerPreviewYoutubeKeys[itemId] = it }
-                        ?: trailerPreviewYoutubeKeys.remove(itemId)
-                    source.audioUrl?.takeIf { it.isNotBlank() }?.let { trailerPreviewAudioUrlsState[itemId] = it }
-                        ?: trailerPreviewAudioUrlsState.remove(itemId)
-                    return@launch
-                }
-                // Retain a short backoff across focus changes as well as while focused.
-                val nextWait = if (attempt < 3) 60_000L shl attempt else 60_000L
-                trailerPreviewNegativeCache[itemId] = android.os.SystemClock.elapsedRealtime() +
-                    maxOf(nextWait, trailerService.rateLimitRemainingMs() + 250L)
+            }
+            if (trailerPreviewRequestVersion != requestVersion || activeTrailerPreviewItemId != itemId) return@launch
+            if (source != null && source.videoUrl.isNotBlank()) {
+                trailerPreviewNegativeCache.remove(itemId)
+                trailerPreviewUrlsState[itemId] = source.videoUrl
+                source.youtubeKey?.let { trailerPreviewYoutubeKeys[itemId] = it }
+                    ?: trailerPreviewYoutubeKeys.remove(itemId)
+                source.audioUrl?.takeIf { it.isNotBlank() }?.let { trailerPreviewAudioUrlsState[itemId] = it }
+                    ?: trailerPreviewAudioUrlsState.remove(itemId)
+            } else {
+                trailerPreviewNegativeCache[itemId] = SystemClock.elapsedRealtime() +
+                    trailerPreviewFailureBackoffMs(trailerService.rateLimitRemainingMs())
             }
         } finally {
             if (trailerPreviewRequestVersion == requestVersion) trailerPreviewLoadingIds.remove(itemId)
@@ -1091,7 +1089,7 @@ internal fun HomeViewModel.updateCatalogItemImdbRating(itemId: String, rating: F
     }
 }
 
-private suspend fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) {
+private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) {
     enrichmentMergedIds.add(itemId)
     val incomingTrailerYtIds = meta.trailerYtIds
     val incomingTrailerUrls = meta.trailerUrls
@@ -1129,19 +1127,6 @@ private suspend fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta
     (findCatalogItemById(itemId) ?: findVodCard(itemId)?.let(::mergeItem))?.let { enriched ->
         _lastEnrichedPreview.value = enriched
         addEnrichedPreview(itemId, enriched)
-    }
-
-    // Enrichment can complete on IO. Re-check focus and lifecycle on Main before changing
-    // request ownership, so a late result cannot cancel a newer focused item.
-    withContext(Dispatchers.Main.immediate) {
-        if (trailerPreviewForeground &&
-            (incomingTrailerYtIds.isNotEmpty() || incomingTrailerUrls.isNotEmpty()) &&
-            !trailerPreviewUrlsState.containsKey(itemId) && activeTrailerPreviewItemId == itemId) {
-            val currentItem = findCatalogItemById(itemId) ?: findVodCard(itemId) ?: return@withContext
-            trailerPreviewNegativeCache.remove(itemId)
-            cancelTrailerPreview()
-            requestTrailerPreviewPipeline(currentItem)
-        }
     }
 }
 
