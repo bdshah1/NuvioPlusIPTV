@@ -2851,8 +2851,7 @@ private fun MetaDetailsContent(
                         !hasInlineTrailerUrl &&
                         !isTrailerLoading &&
                         canWatchOnYouTube
-                    val showTrailerButton = trailerButtonEnabled &&
-                        !showWatchOnYouTube && (
+                    val showTrailerButton = trailerButtonEnabled && (
                         hasInlineTrailerUrl ||
                             !trailerUrl.isNullOrBlank() ||
                             ((com.nuvio.tv.core.build.AppFeaturePolicy.inAppTrailerPlaybackEnabled ||

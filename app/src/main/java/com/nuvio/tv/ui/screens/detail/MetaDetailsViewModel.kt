@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -3638,6 +3639,12 @@ class MetaDetailsViewModel @Inject constructor(
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(
+                localizedContext,
+                localizedContext.getString(R.string.detail_external_trailer_unavailable),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 

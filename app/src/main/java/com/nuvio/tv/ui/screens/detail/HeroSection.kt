@@ -390,7 +390,9 @@ fun HeroContentSection(
                                 onClick = onTrailerClick,
                                 onFocused = onHeroActionFocused
                             )
-                        } else if (watchOnYouTubeAvailable) {
+                        }
+
+                        if (watchOnYouTubeAvailable) {
                             WatchOnYouTubeButton(
                                 iconPainter = trailerPainter,
                                 onClick = onWatchOnYouTubeClick,
@@ -628,7 +630,8 @@ private fun WatchOnYouTubeButton(
             )
             Text(
                 text = stringResource(R.string.detail_watch_on_youtube),
-                style = MaterialTheme.typography.labelLarge
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1
             )
         }
     }
