@@ -3713,6 +3713,4 @@
     <string name="main_settings_search_hint">Enter a setting name or keyword</string>
     <string name="main_settings_search_submit">Search</string>
     <string name="main_settings_search_empty">No settings found.</string>
-    <string name="detail_watch_on_youtube">Watch on YouTube</string>
-    <string name="detail_external_trailer_unavailable">No app available to open this trailer</string>
 </resources>

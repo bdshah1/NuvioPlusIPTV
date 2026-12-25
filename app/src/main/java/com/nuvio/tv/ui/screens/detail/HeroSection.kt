@@ -130,8 +130,6 @@ fun HeroContentSection(
     onRateClick: () -> Unit = {},
     trailerAvailable: Boolean = false,
     onTrailerClick: () -> Unit = {},
-    watchOnYouTubeAvailable: Boolean = false,
-    onWatchOnYouTubeClick: () -> Unit = {},
     showRandomEpisodeButton: Boolean = false,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
     shuffleActionPending: Boolean = false,
@@ -392,14 +390,6 @@ fun HeroContentSection(
                             )
                         }
 
-                        if (watchOnYouTubeAvailable) {
-                            WatchOnYouTubeButton(
-                                iconPainter = trailerPainter,
-                                onClick = onWatchOnYouTubeClick,
-                                onFocused = onHeroActionFocused
-                            )
-                        }
-
                         if (showRandomEpisodeButton) {
                             ActionIconButton(
                                 icon = if (episodeShuffle.enabled) Icons.Default.Stop else Icons.Default.Shuffle,
@@ -584,55 +574,6 @@ internal fun PlayButton(
                     style = MaterialTheme.typography.labelLarge
                 )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
-@Composable
-private fun WatchOnYouTubeButton(
-    iconPainter: Painter,
-    onClick: () -> Unit,
-    onFocused: () -> Unit = {}
-) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { state ->
-                if (state.isFocused) onFocused()
-            }
-            .focusProperties { up = FocusRequester.Cancel },
-        colors = ButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
-            contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
-        ),
-        shape = ButtonDefaults.shape(
-            shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
-        ),
-        border = ButtonDefaults.border(
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
-            )
-        ),
-        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.lg, vertical = 14.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
-        ) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = stringResource(R.string.detail_watch_on_youtube),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1
-            )
         }
     }
 }

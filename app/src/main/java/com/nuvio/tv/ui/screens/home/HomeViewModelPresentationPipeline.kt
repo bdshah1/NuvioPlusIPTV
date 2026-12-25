@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.screens.home
 
-import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.viewModelScope
@@ -473,66 +472,98 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
     fallbackYtId: String? = null,
     fallbackUrl: String? = null
 ) {
-    if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || !trailerPreviewForeground) return
-    if (ServerItemRef.isServerId(itemId)) {
-        cancelTrailerPreview()
-        return
-    }
+    if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
+    if (startupGracePeriodActive) return
+    if (ServerItemRef.isServerId(itemId)) return
 
-    // One attempt per focus visit. A failed preview leaves the poster in place until focus moves.
-    if (coalesceTrailerPreview(activeTrailerPreviewItemId, itemId)) return
-    cancelTrailerPreview()
+    // Resolve fallbackYtId from catalog item if not provided
+    val catalogItem = if (fallbackYtId == null || fallbackUrl == null) findCatalogItemById(itemId) else null
+    val resolvedFallbackYtId = fallbackYtId ?: catalogItem?.trailerYtIds?.firstOrNull()
+    val resolvedFallbackUrl = fallbackUrl ?: catalogItem?.trailerUrls?.firstOrNull()
+
+    // Always bump version — only the latest request (highest version) will proceed after debounce
     activeTrailerPreviewItemId = itemId
-    if (trailerPreviewUrlsState.containsKey(itemId)) return
-
+    trailerPreviewRequestVersion++
     val requestVersion = trailerPreviewRequestVersion
-    trailerPreviewLoadingIds.add(itemId)
-    trailerPreviewJob = viewModelScope.launch {
+
+    if (trailerPreviewNegativeCache.contains(itemId)) return
+    if (trailerPreviewUrlsState.containsKey(itemId)) return
+    if (!trailerPreviewLoadingIds.add(itemId)) return
+
+    trailerPreviewJob?.cancel()
+    trailerPreviewJob = viewModelScope.launch(Dispatchers.IO) {
         try {
-            delay(remainingStartupGraceMs() + 180L)
-            // Use any metadata that arrived during the dwell without restarting the request.
-            val catalogItem = findCatalogItemById(itemId) ?: findVodCard(itemId)
-            val directUrl = catalogItem?.trailerUrls?.firstOrNull()?.takeIf(String::isNotBlank)
-                ?: fallbackUrl?.takeIf(String::isNotBlank)
-            val youtubeId = catalogItem?.trailerYtIds?.firstOrNull()?.takeIf(String::isNotBlank)
-                ?: fallbackYtId?.takeIf(String::isNotBlank)
-            val retryAt = trailerPreviewNegativeCache[itemId] ?: 0L
-            val source = if (retryAt > SystemClock.elapsedRealtime()) {
-                directUrl?.let { TrailerPlaybackSource(videoUrl = it) } ?: return@launch
-            } else {
-                withContext(Dispatchers.IO) {
-                    val tmdbId = try {
-                        tmdbService.ensureTmdbId(itemId, apiType)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    }
-                    trailerService.getTrailerPlaybackSource(
-                        title = title, year = extractYear(releaseInfo), tmdbId = tmdbId, type = apiType
-                    ) ?: directUrl?.let { TrailerPlaybackSource(videoUrl = it) }
-                        ?: youtubeId?.let { ytId ->
+            // Debounce: wait for focus to settle before hitting network
+            delay(180)
+
+            // Only the LATEST request proceeds — all earlier ones are stale
+            if (trailerPreviewRequestVersion != requestVersion) {
+                return@launch
+            }
+
+            val tmdbId = try {
+                tmdbService.ensureTmdbId(itemId, apiType)
+            } catch (_: Exception) {
+                null
+            }
+
+            val trailerSource = trailerService.getTrailerPlaybackSource(
+                title = title,
+                year = extractYear(releaseInfo),
+                tmdbId = tmdbId,
+                type = apiType
+            )
+
+            withContext(Dispatchers.Main) {
+                if (trailerSource?.videoUrl.isNullOrBlank()) {
+                    val fallbackSource = resolvedFallbackUrl?.let { url ->
+                        TrailerPlaybackSource(videoUrl = url)
+                    } ?: resolvedFallbackYtId?.let { ytId ->
                         trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
                             youtubeUrl = "https://www.youtube.com/watch?v=$ytId",
-                            title = title, year = extractYear(releaseInfo)
+                            title = title,
+                            year = extractYear(releaseInfo)
                         )
+                    }
+                    if (fallbackSource?.videoUrl != null) {
+                        if (trailerPreviewUrlsState[itemId] != fallbackSource.videoUrl) {
+                            trailerPreviewUrlsState[itemId] = fallbackSource.videoUrl
+                        }
+                        fallbackSource.youtubeKey?.let { trailerPreviewYoutubeKeys[itemId] = it }
+                            ?: trailerPreviewYoutubeKeys.remove(itemId)
+                        val fallbackAudio = fallbackSource.audioUrl
+                        if (fallbackAudio.isNullOrBlank()) {
+                            trailerPreviewAudioUrlsState.remove(itemId)
+                        } else if (trailerPreviewAudioUrlsState[itemId] != fallbackAudio) {
+                            trailerPreviewAudioUrlsState[itemId] = fallbackAudio
+                        }
+                    } else {
+                        // While YouTube is rate limiting, a miss isn't remembered, so the
+                        // trailer comes back on a later focus once the pause is over.
+                        if (!trailerService.isRateLimited()) {
+                            trailerPreviewNegativeCache.add(itemId)
+                        }
+                        trailerPreviewUrlsState.remove(itemId)
+                        trailerPreviewAudioUrlsState.remove(itemId)
+                        trailerPreviewYoutubeKeys.remove(itemId)
+                    }
+                } else {
+                    val videoUrl = trailerSource.videoUrl
+                    if (trailerPreviewUrlsState[itemId] != videoUrl) {
+                        trailerPreviewUrlsState[itemId] = videoUrl
+                    }
+                    trailerSource.youtubeKey?.let { trailerPreviewYoutubeKeys[itemId] = it }
+                        ?: trailerPreviewYoutubeKeys.remove(itemId)
+                    val audioUrl = trailerSource.audioUrl
+                    if (audioUrl.isNullOrBlank()) {
+                        trailerPreviewAudioUrlsState.remove(itemId)
+                    } else if (trailerPreviewAudioUrlsState[itemId] != audioUrl) {
+                        trailerPreviewAudioUrlsState[itemId] = audioUrl
                     }
                 }
             }
-            if (trailerPreviewRequestVersion != requestVersion || activeTrailerPreviewItemId != itemId) return@launch
-            if (source != null && source.videoUrl.isNotBlank()) {
-                trailerPreviewNegativeCache.remove(itemId)
-                trailerPreviewUrlsState[itemId] = source.videoUrl
-                source.youtubeKey?.let { trailerPreviewYoutubeKeys[itemId] = it }
-                    ?: trailerPreviewYoutubeKeys.remove(itemId)
-                source.audioUrl?.takeIf { it.isNotBlank() }?.let { trailerPreviewAudioUrlsState[itemId] = it }
-                    ?: trailerPreviewAudioUrlsState.remove(itemId)
-            } else {
-                trailerPreviewNegativeCache[itemId] = SystemClock.elapsedRealtime() +
-                    trailerPreviewFailureBackoffMs(trailerService.rateLimitRemainingMs())
-            }
         } finally {
-            if (trailerPreviewRequestVersion == requestVersion) trailerPreviewLoadingIds.remove(itemId)
+            trailerPreviewLoadingIds.remove(itemId)
         }
     }
 }
@@ -1127,6 +1158,18 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
     (findCatalogItemById(itemId) ?: findVodCard(itemId)?.let(::mergeItem))?.let { enriched ->
         _lastEnrichedPreview.value = enriched
         addEnrichedPreview(itemId, enriched)
+    }
+
+    // If external meta brought new trailerYtIds and the item has no trailer resolved yet, retry.
+    // Only retry if this item is currently focused — avoid prefetching trailers for adjacent items.
+    if ((incomingTrailerYtIds.isNotEmpty() || incomingTrailerUrls.isNotEmpty()) && !trailerPreviewUrlsState.containsKey(itemId) && activeTrailerPreviewItemId == itemId) {
+        trailerPreviewNegativeCache.remove(itemId)
+        trailerPreviewLoadingIds.remove(itemId)
+        // Bump version so any in-flight pipeline for this item treats itself as stale
+        // and won't overwrite the retry result with a negative cache entry.
+        trailerPreviewRequestVersion++
+        val currentItem = findCatalogItemById(itemId) ?: findVodCard(itemId) ?: return
+        requestTrailerPreviewPipeline(currentItem)
     }
 }
 

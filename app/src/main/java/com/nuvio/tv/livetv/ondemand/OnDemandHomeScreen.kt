@@ -574,7 +574,6 @@ fun OnDemandHomeScreen(
                     isCatalogItemWatched = isWatched,
                     onCatalogItemLongPress = onCatalogLongPress,
                     onRequestTrailerPreview = requestTrailerForItem,
-                    onCancelTrailerPreview = viewModel::stopTrailers,
                     onItemFocus = onItemFocus,
                     catalogSeeAllLabel = stringResource(R.string.iptv_od_see_all),
                     onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
@@ -642,7 +641,6 @@ fun OnDemandHomeScreen(
                     onContinueWatchingPlayManually = {},
                     showContinueWatchingManualPlayOption = false,
                     onRequestTrailerPreview = requestTrailerById,
-                    onCancelTrailerPreview = viewModel::stopTrailers,
                     onLoadMoreCatalog = loadMore,
                     onRemoveContinueWatching = { _, _, _, _ -> },
                     isCatalogItemWatched = isWatched,

@@ -67,8 +67,7 @@ fun SharedTrailerOverlay(
     isLoading: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit,
-    onWatchOnYouTube: (() -> Unit)? = null
+    onRetry: () -> Unit
 ) {
     var isPaused by remember { mutableStateOf(false) }
     var seekOverlayVisible by remember { mutableStateOf(false) }
@@ -77,7 +76,6 @@ fun SharedTrailerOverlay(
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
 
     val overlayFocusRequester = remember { FocusRequester() }
-    val retryFocusRequester = remember { FocusRequester() }
     val canControlPlayback = !trailerUrl.isNullOrBlank() && !isLoading && errorMessage == null
 
     LaunchedEffect(trailerUrl, trailerAudioUrl, isLoading, errorMessage) {
@@ -108,15 +106,9 @@ fun SharedTrailerOverlay(
                 .focusable()
                 // This surface exists only to capture remote keys (back/play/pause/seek) and has no
                 // label of its own, so merge the overlay's own text (title + "press back" hint)
-                // into it while playing. When an error is shown, leave descendants unmerged so
-                // Retry and Watch on YouTube remain individually focusable for accessibility.
-                .then(
-                    if (errorMessage.isNullOrBlank()) {
-                        Modifier.semantics(mergeDescendants = true) { }
-                    } else {
-                        Modifier
-                    }
-                )
+                // into it. Merging leaves exactly one named node on the overlay; a bare
+                // contentDescription here would leave those texts as separate named siblings.
+                .semantics(mergeDescendants = true) { }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) {
                         return@onPreviewKeyEvent false
@@ -196,11 +188,7 @@ fun SharedTrailerOverlay(
                 }
         ) {
             LaunchedEffect(canControlPlayback, errorMessage) {
-                if (!errorMessage.isNullOrBlank()) {
-                    retryFocusRequester.requestFocusAfterFrames()
-                } else {
-                    overlayFocusRequester.requestFocusAfterFrames()
-                }
+                overlayFocusRequester.requestFocusAfterFrames()
             }
             if (!trailerUrl.isNullOrBlank() && errorMessage == null) {
                 TrailerPlayer(
@@ -259,21 +247,8 @@ fun SharedTrailerOverlay(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onRetry,
-                            modifier = Modifier.focusRequester(retryFocusRequester)
-                        ) {
-                            Text(text = stringResource(R.string.action_retry))
-                        }
-                        if (onWatchOnYouTube != null) {
-                            Button(onClick = onWatchOnYouTube) {
-                                Text(text = stringResource(R.string.detail_watch_on_youtube))
-                            }
-                        }
+                    Button(onClick = onRetry) {
+                        Text(text = stringResource(R.string.action_retry))
                     }
                 }
             }

@@ -13,9 +13,9 @@ import org.junit.Test
 class InAppYouTubeExtractorDecoderSupportTest {
 
     // A SHIELD-like device: H.264 and VP9 up to 4K, no AV1 at all.
-    private val extractor = InAppYouTubeExtractor(canDecodeVideo = { codecs, _, _, _ ->
+    private val extractor = InAppYouTubeExtractor { codecs, _, _, _ ->
         codecs.startsWith("avc1") || codecs.startsWith("vp9") || codecs.startsWith("vp09")
-    })
+    }
 
     @Test
     fun `reads the codecs from youtube mime types`() {

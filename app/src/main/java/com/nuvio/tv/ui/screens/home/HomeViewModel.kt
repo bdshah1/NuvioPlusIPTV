@@ -3,10 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import android.util.Log
 import android.content.Context
 import android.os.SystemClock
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.LocaleCache
@@ -186,15 +183,6 @@ class HomeViewModel @Inject constructor(
     private val _scrollToTopTrigger = MutableStateFlow(0)
     val scrollToTopTrigger: StateFlow<Int> = _scrollToTopTrigger.asStateFlow()
 
-    var hasDirectionalNavigationOnHome by mutableStateOf(false)
-        private set
-
-    fun markDirectionalNavigationOnHome() {
-        if (!hasDirectionalNavigationOnHome) {
-            hasDirectionalNavigationOnHome = true
-        }
-    }
-
     internal val _currentLocaleTag = MutableStateFlow(LocaleCache.localeTag)
 
     fun notifyLocaleChanged() {
@@ -311,7 +299,7 @@ class HomeViewModel @Inject constructor(
     )
     internal val truncatedRowCache = mutableMapOf<String, TruncatedRowCacheEntry>()
     internal val trailerPreviewLoadingIds = mutableSetOf<String>()
-    internal val trailerPreviewNegativeCache = mutableMapOf<String, Long>()
+    internal val trailerPreviewNegativeCache = mutableSetOf<String>()
     internal val trailerPreviewUrlsState = mutableStateMapOf<String, String>()
     internal val trailerPreviewAudioUrlsState = mutableStateMapOf<String, String>()
     internal val trailerPreviewYoutubeKeys = mutableMapOf<String, String>()
@@ -319,7 +307,6 @@ class HomeViewModel @Inject constructor(
     internal var activeTrailerPreviewItemId: String? = null
     internal var trailerPreviewRequestVersion: Long = 0L
     internal var trailerPreviewJob: Job? = null
-    internal var trailerPreviewForeground = true
     internal var currentTmdbSettings: TmdbSettings = TmdbSettings()
     internal var currentMdbListSettings: MDBListSettings = MDBListSettings()
     internal var heroEnrichmentJob: Job? = null
@@ -867,29 +854,7 @@ class HomeViewModel @Inject constructor(
         apiType = apiType
     )
 
-    fun onItemFocus(item: MetaPreview) {
-        if (activeTrailerPreviewItemId != null && activeTrailerPreviewItemId != item.id) {
-            cancelTrailerPreview()
-        }
-        onItemFocusPipeline(item)
-    }
-
-    fun pauseTrailerPreview() {
-        trailerPreviewForeground = false
-        cancelTrailerPreview()
-    }
-
-    fun resumeTrailerPreview() {
-        trailerPreviewForeground = true
-    }
-
-    fun cancelTrailerPreview() {
-        trailerPreviewRequestVersion++
-        trailerPreviewJob?.cancel()
-        trailerPreviewJob = null
-        trailerPreviewLoadingIds.clear()
-        activeTrailerPreviewItemId = null
-    }
+    fun onItemFocus(item: MetaPreview) = onItemFocusPipeline(item)
 
     fun preloadAdjacentItem(item: MetaPreview) = preloadAdjacentItemPipeline(item)
 

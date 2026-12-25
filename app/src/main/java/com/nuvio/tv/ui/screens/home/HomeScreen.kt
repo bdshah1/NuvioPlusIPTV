@@ -37,11 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -87,12 +82,6 @@ internal val LocalHomeContinueWatchingDownload = compositionLocalOf<(ContinueWat
 
 private const val HOME_STABLE_GATE_TIMEOUT_MS = 5_000L
 
-private fun isHomeDirectionalNavigationKey(key: Key): Boolean =
-    key == Key.DirectionUp ||
-        key == Key.DirectionDown ||
-        key == Key.DirectionLeft ||
-        key == Key.DirectionRight
-
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -109,18 +98,13 @@ fun HomeScreen(
     onDownloadCatalogSeries: ((MetaPreview, String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled) {
-        if (!uiState.focusedPosterBackdropTrailerEnabled) viewModel.cancelTrailerPreview()
-    }
 
     // Home was the only major screen without a lifecycle observer, so nothing ever told it to
     // look at its catalogs again.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) viewModel.pauseTrailerPreview()
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.resumeTrailerPreview()
                 viewModel.beginShuffleHomeVisit()
                 viewModel.refreshHomeCatalogsIfStale()
                 viewModel.refreshContinueWatchingIfReleased()
@@ -128,10 +112,7 @@ fun HomeScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            viewModel.cancelTrailerPreview()
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val initialCwResolved by viewModel.initialCwResolved.collectAsStateWithLifecycle()
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsStateWithLifecycle()
@@ -336,18 +317,7 @@ fun HomeScreen(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                if (!showStartupLoader &&
-                    !viewModel.hasDirectionalNavigationOnHome &&
-                    event.type == KeyEventType.KeyDown &&
-                    isHomeDirectionalNavigationKey(event.key)
-                ) {
-                    viewModel.markDirectionalNavigationOnHome()
-                }
-                false
-            }
+        modifier = Modifier.fillMaxSize()
     ) {
         when {
             !uiState.layoutPreferencesReady -> {
@@ -459,7 +429,6 @@ fun HomeScreen(
                                     viewModel = viewModel,
                                     uiState = uiState,
                                     posterCardStyle = posterCardStyle,
-                                    trailerPreviewStartupGatePassed = viewModel.hasDirectionalNavigationOnHome,
                                     onNavigateToDetail = onNavigateToDetailStable,
                                     onContinueWatchingClick = onContinueWatchingClickStable,
                                     onContinueWatchingDetails = onContinueWatchingDetailsFromMenu,
@@ -491,7 +460,6 @@ fun HomeScreen(
                                 HomeLayout.MODERN -> ModernHomeRoute(
                                     viewModel = viewModel,
                                     uiState = uiState,
-                                    trailerPreviewStartupGatePassed = viewModel.hasDirectionalNavigationOnHome,
                                     onNavigateToDetail = onNavigateToDetailStable,
                                     onContinueWatchingClick = onContinueWatchingClickStable,
                                     onContinueWatchingDetails = onContinueWatchingDetailsFromMenu,
@@ -630,7 +598,6 @@ private fun ClassicHomeRoute(
     viewModel: HomeViewModel,
     uiState: HomeUiState,
     posterCardStyle: PosterCardStyle,
-    trailerPreviewStartupGatePassed: Boolean,
     onNavigateToDetail: (String, String, String) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingDetails: (ContinueWatchingItem) -> Unit,
@@ -649,7 +616,6 @@ private fun ClassicHomeRoute(
         posterCardStyle = posterCardStyle,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,
-        trailerPreviewStartupGatePassed = trailerPreviewStartupGatePassed,
         trailerPreviewUrls = viewModel.trailerPreviewUrls,
         trailerPreviewAudioUrls = viewModel.trailerPreviewAudioUrls,
         onNavigateToDetail = onNavigateToDetail,
@@ -671,7 +637,6 @@ private fun ClassicHomeRoute(
         onRequestTrailerPreview = { item ->
             viewModel.requestTrailerPreview(item)
         },
-        onCancelTrailerPreview = { viewModel.cancelTrailerPreview() },
         onItemFocus = { item ->
             viewModel.onItemFocus(item)
         },
@@ -750,7 +715,6 @@ private fun GridHomeRoute(
 private fun ModernHomeRoute(
     viewModel: HomeViewModel,
     uiState: HomeUiState,
-    trailerPreviewStartupGatePassed: Boolean,
     onNavigateToDetail: (String, String, String) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingDetails: (ContinueWatchingItem) -> Unit,
@@ -870,7 +834,6 @@ private fun ModernHomeRoute(
         modernPresentation = modernPresentation,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,
-        trailerPreviewStartupGatePassed = trailerPreviewStartupGatePassed,
         enrichingItemId = enrichingItemId,
         enrichedPreviews = enrichedPreviews,
         failedEnrichmentIds = failedEnrichmentIds,
@@ -883,7 +846,6 @@ private fun ModernHomeRoute(
         onContinueWatchingPlayManually = onContinueWatchingPlayManually,
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onRequestTrailerPreview = requestTrailerPreview,
-        onCancelTrailerPreview = { viewModel.cancelTrailerPreview() },
         onLoadMoreCatalog = loadMoreCatalog,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }

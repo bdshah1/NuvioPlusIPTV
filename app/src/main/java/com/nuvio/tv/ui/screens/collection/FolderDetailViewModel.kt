@@ -1454,14 +1454,6 @@ class FolderDetailViewModel @Inject constructor(
         }
     }
 
-    fun cancelTrailerPreview() {
-        trailerPreviewRequestVersion++
-        activeTrailerPreviewItemId = null
-        trailerPreviewJob?.cancel()
-        trailerPreviewJob = null
-        trailerPreviewLoadingIds.clear()
-    }
-
     fun requestTrailerPreview(
         itemId: String,
         title: String,
@@ -1514,7 +1506,6 @@ class FolderDetailViewModel @Inject constructor(
                     trailerSource
                 }
 
-                if (activeTrailerPreviewItemId != itemId || trailerPreviewRequestVersion != requestVersion) return@launch
                 if (resolvedSource?.videoUrl.isNullOrBlank()) {
                     // While YouTube is rate limiting, a miss isn't remembered, so the
                     // trailer comes back on a later focus once the pause is over.
@@ -1536,7 +1527,7 @@ class FolderDetailViewModel @Inject constructor(
                     }
                 }
             } finally {
-                if (trailerPreviewRequestVersion == requestVersion) trailerPreviewLoadingIds.remove(itemId)
+                trailerPreviewLoadingIds.remove(itemId)
             }
         }
     }

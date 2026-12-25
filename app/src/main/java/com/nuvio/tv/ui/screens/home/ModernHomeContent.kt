@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -137,7 +136,6 @@ fun ModernHomeContent(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = {},
     showContinueWatchingManualPlayOption: Boolean = false,
     onRequestTrailerPreview: (String, String, String?, String) -> Unit,
-    onCancelTrailerPreview: () -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit,
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
@@ -155,14 +153,12 @@ fun ModernHomeContent(
     onRowItemFocusedCallback: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     blockLeftOnFirstExpandedItem: Boolean = false,
     onTopRowUp: (() -> Boolean)? = null,
-    trailerPreviewStartupGatePassed: Boolean = true,
 ) {
     val onRowItemFocusedPassedDown = rememberUpdatedState(onRowItemFocusedCallback)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val sidebarExpanded = LocalSidebarExpanded.current
     val isSidebarExpanded = remember(sidebarExpanded) { derivedStateOf { sidebarExpanded } }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val trailerLifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val useLandscapePosters = uiState.modernLandscapePostersEnabled
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
     val presentation = modernPresentation
@@ -396,36 +392,24 @@ fun ModernHomeContent(
         LaunchedEffect(
             focusedCatalogSelection.value?.focusKey,
             effectiveAutoplayEnabled,
-            verticalRowListState.isScrollInProgress,
-            contentHasFocus.value,
-            isSidebarExpanded.value,
-            trailerLifecycleState,
-            trailerPreviewStartupGatePassed
+            verticalRowListState.isScrollInProgress
         ) {
-            if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
-                !effectiveAutoplayEnabled || !contentHasFocus.value || isSidebarExpanded.value ||
-                verticalRowListState.isScrollInProgress ||
-                !trailerPreviewStartupGatePassed) {
-                onCancelTrailerPreview()
+            if (!effectiveAutoplayEnabled) {
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
+            if (verticalRowListState.isScrollInProgress) return@LaunchedEffect
             val selection = focusedCatalogSelection.value ?: run {
-                onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
             val payload = selection.payload as? ModernPayload.Catalog ?: run {
-                onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect
             }
             if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
-            lastRequestedTrailerFocusKey = null
-            onCancelTrailerPreview()
-            delay(TRAILER_PREVIEW_FOCUS_DWELL_MS)
-            if (focusedCatalogSelection.value?.focusKey != selection.focusKey ||
-                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+            delay(820)
+            if (focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
             onRequestTrailerPreview(
                 payload.itemId,
                 payload.trailerTitle,

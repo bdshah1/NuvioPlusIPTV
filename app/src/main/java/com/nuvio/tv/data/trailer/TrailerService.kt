@@ -1,7 +1,6 @@
 package com.nuvio.tv.data.trailer
 
 import android.util.Log
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.player.TrailerVideoPolicy
 import com.nuvio.tv.core.tmdb.TmdbService
@@ -44,8 +43,7 @@ class TrailerService(
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
     private val clock: Clock = Clock.systemUTC(),
-    private val maxTrailerVideoHeight: suspend () -> Int = { Int.MAX_VALUE },
-    private val isBackendFallbackConfigured: () -> Boolean = { true }
+    private val maxTrailerVideoHeight: suspend () -> Int = { Int.MAX_VALUE }
 ) {
     @Inject
     constructor(
@@ -62,14 +60,13 @@ class TrailerService(
         tmdbSettingsDataStore = tmdbSettingsDataStore,
         tmdbService = tmdbService,
         clock = Clock.systemUTC(),
-        maxTrailerVideoHeight = trailerHeightCap(trailerSettingsDataStore),
-        isBackendFallbackConfigured = { BuildConfig.TRAILER_API_URL.isNotBlank() }
+        maxTrailerVideoHeight = trailerHeightCap(trailerSettingsDataStore)
     )
 
-    // Cache successful playback sources by title, year, TMDB id, type and height.
+    // Cache: "title|year|tmdbId|type|maxHeight" -> trailer playback source (NEGATIVE_CACHE sentinel for misses).
     // The height is part of the key so toggling 4K trailers takes effect without a restart.
     private val cache = ConcurrentHashMap<String, TrailerPlaybackSource>()
-
+    private val NEGATIVE_CACHE = TrailerPlaybackSource(videoUrl = "")
     // Time-bound cache: youtubeVideoId -> resolved playback source (success-only)
     private val youtubeSourceCache = ConcurrentHashMap<String, CachedTrailerPlaybackSource>()
     // Extractions running right now, by the same key as youtubeSourceCache
@@ -80,8 +77,6 @@ class TrailerService(
      * title, so callers should not remember it as "no trailer".
      */
     fun isRateLimited(): Boolean = inAppYouTubeExtractor.isRateLimited()
-
-    fun rateLimitRemainingMs(): Long = inAppYouTubeExtractor.rateLimitRemainingMs()
 
     /**
      * Search for a trailer by title, year, tmdbId, and type.
@@ -113,7 +108,9 @@ class TrailerService(
         val cacheKey = "$title|$year|$tmdbId|$type|${maxTrailerVideoHeight()}"
 
         cache[cacheKey]?.let { cached ->
-            return@withContext cached
+            val hit = cached !== NEGATIVE_CACHE
+            Log.d(TAG, "Cache hit for $cacheKey: $hit")
+            return@withContext if (hit) cached else null
         }
 
         try {
@@ -133,13 +130,19 @@ class TrailerService(
                 return@withContext tmdbSource
             }
             Log.w(TAG, "TMDB path exhausted; no YouTube trailer key resolved for backend /trailer fallback")
-            // A null also covers network and extraction failures; it is not proof of absence.
-            // Do not pin it across later Home or Details attempts.
+            // Only cache negative result if tmdbId was available — if null, enrichment
+            // may not have completed yet and a retry with tmdbId could succeed. A miss while
+            // YouTube is rate limiting says nothing about the title, so it isn't cached either.
+            if (tmdbId != null && !inAppYouTubeExtractor.isRateLimited()) {
+                cache[cacheKey] = NEGATIVE_CACHE
+            }
             null
         } catch (e: kotlinx.coroutines.CancellationException) {
             // The detail screen cancels the previous trailer job every time it starts a new
             // one, so this is routine. Swallowing it returned null, which the caller cannot
-            // tell apart from "this title has no trailer" and could overwrite a later result.
+            // tell apart from "this title has no trailer" -- it wrote that null over a URL a
+            // later job had already resolved, and the NEGATIVE_CACHE line above pinned the
+            // miss for the rest of the process, so the trailer button stayed gone.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching trailer for $title: ${e.message}", e)
@@ -342,15 +345,6 @@ class TrailerService(
                     "(audioPresent=${!localSource.audioUrl.isNullOrBlank()})"
             )
             return localSource
-        }
-
-        if (!isBackendFallbackConfigured()) {
-            Log.d(
-                TAG,
-                "In-app extraction failed; backend trailer fallback is unconfigured, skipping for " +
-                    summarizeUrl(youtubeUrl)
-            )
-            return null
         }
 
         // Fallback to remote trailer resolver if in-app extraction fails.

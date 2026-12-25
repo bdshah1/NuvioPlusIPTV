@@ -91,12 +91,8 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:testFullReleaseUnitTest --stacktrace \
-            --tests 'com.nuvio.tv.ui.screens.home.TrailerPreviewRetryPolicyTest' \
             --tests 'com.nuvio.tv.data.trailer.TrailerServiceRateLimitTest' \
             --tests 'com.nuvio.tv.data.trailer.YouTubeRateLimitGateTest' \
-            --tests 'com.nuvio.tv.data.trailer.InAppYouTubeExtractorTest' \
-            --tests 'com.nuvio.tv.data.trailer.TrailerServiceTest' \
-            --tests 'com.nuvio.tv.ui.screens.detail.YouTubeTrailerHandoffTest' \
             -PlivetvBuildNumber="$HOME_BUILD_OFFSET" -PlivetvVersionName="$HOME_VERSION_NAME"
       - name: Build and verify signed APK
         run: |

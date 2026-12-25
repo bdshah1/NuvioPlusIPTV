@@ -226,7 +226,6 @@ private fun FolderDetailContent(
             trailerPreviewUrls = trailerPreviewUrls,
             trailerPreviewAudioUrls = trailerPreviewAudioUrls,
             onRequestTrailerPreview = viewModel::requestTrailerPreview,
-            onCancelTrailerPreview = viewModel::cancelTrailerPreview,
             onFocusedRowKeyChanged = viewModel::onFocusedRowChanged,
             scrollToTopTrigger = scrollToTopTrigger
         )
@@ -1006,7 +1005,6 @@ private fun FollowLayoutContent(
     trailerPreviewUrls: Map<String, String> = emptyMap(),
     trailerPreviewAudioUrls: Map<String, String> = emptyMap(),
     onRequestTrailerPreview: (String, String, String?, String) -> Unit = { _, _, _, _ -> },
-    onCancelTrailerPreview: () -> Unit = {},
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0
 ) {
@@ -1114,7 +1112,6 @@ private fun FollowLayoutContent(
             onNavigateToDetail = onNavigateToDetail,
             onContinueWatchingClick = noOpCwClick,
             onRequestTrailerPreview = onRequestTrailerPreview,
-            onCancelTrailerPreview = onCancelTrailerPreview,
             onLoadMoreCatalog = onLoadMoreCatalog,
             onRemoveContinueWatching = noOpRemoveCw,
             isCatalogItemWatched = isItemWatched,
