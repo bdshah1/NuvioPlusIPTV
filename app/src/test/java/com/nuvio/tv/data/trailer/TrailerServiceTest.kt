@@ -7,11 +7,12 @@ import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TrailerApi
 import com.nuvio.tv.data.remote.api.TrailerResponse
+import com.nuvio.tv.domain.model.TmdbSettings
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -37,7 +38,7 @@ class TrailerServiceTest {
     @Test
     fun `skips backend fallback when unconfigured`() = runTest {
         assumeTrue(AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
-        every { tmdbSettingsDataStore.settings } returns flowOf(mockk(relaxed = true))
+        every { tmdbSettingsDataStore.settings } returns MutableStateFlow(TmdbSettings(language = "en", useTrailers = true))
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
 
         val service = TrailerService(
@@ -62,7 +63,7 @@ class TrailerServiceTest {
     @Test
     fun `uses backend fallback when configured and caches result`() = runTest {
         assumeTrue(AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
-        every { tmdbSettingsDataStore.settings } returns flowOf(mockk(relaxed = true))
+        every { tmdbSettingsDataStore.settings } returns MutableStateFlow(TmdbSettings(language = "en", useTrailers = true))
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
         coEvery { trailerApi.getTrailer(any(), any(), any()) } returns Response.success(
             TrailerResponse(url = "https://cdn.example.com/trailer.mp4")
