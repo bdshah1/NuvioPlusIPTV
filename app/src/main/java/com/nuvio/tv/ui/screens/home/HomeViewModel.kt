@@ -3,7 +3,10 @@ package com.nuvio.tv.ui.screens.home
 import android.util.Log
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.LocaleCache
@@ -182,6 +185,15 @@ class HomeViewModel @Inject constructor(
 
     private val _scrollToTopTrigger = MutableStateFlow(0)
     val scrollToTopTrigger: StateFlow<Int> = _scrollToTopTrigger.asStateFlow()
+
+    var hasDirectionalNavigationOnHome by mutableStateOf(false)
+        private set
+
+    fun markDirectionalNavigationOnHome() {
+        if (!hasDirectionalNavigationOnHome) {
+            hasDirectionalNavigationOnHome = true
+        }
+    }
 
     internal val _currentLocaleTag = MutableStateFlow(LocaleCache.localeTag)
 

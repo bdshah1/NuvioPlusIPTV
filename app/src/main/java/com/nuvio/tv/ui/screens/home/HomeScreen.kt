@@ -37,6 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -81,6 +86,12 @@ private data class HomePosterOptionsTarget(
 internal val LocalHomeContinueWatchingDownload = compositionLocalOf<(ContinueWatchingItem) -> (() -> Unit)?> { { null } }
 
 private const val HOME_STABLE_GATE_TIMEOUT_MS = 5_000L
+
+private fun isHomeDirectionalNavigationKey(key: Key): Boolean =
+    key == Key.DirectionUp ||
+        key == Key.DirectionDown ||
+        key == Key.DirectionLeft ||
+        key == Key.DirectionRight
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -325,7 +336,18 @@ fun HomeScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                if (!showStartupLoader &&
+                    !viewModel.hasDirectionalNavigationOnHome &&
+                    event.type == KeyEventType.KeyDown &&
+                    isHomeDirectionalNavigationKey(event.key)
+                ) {
+                    viewModel.markDirectionalNavigationOnHome()
+                }
+                false
+            }
     ) {
         when {
             !uiState.layoutPreferencesReady -> {
@@ -437,6 +459,7 @@ fun HomeScreen(
                                     viewModel = viewModel,
                                     uiState = uiState,
                                     posterCardStyle = posterCardStyle,
+                                    trailerPreviewStartupGatePassed = viewModel.hasDirectionalNavigationOnHome,
                                     onNavigateToDetail = onNavigateToDetailStable,
                                     onContinueWatchingClick = onContinueWatchingClickStable,
                                     onContinueWatchingDetails = onContinueWatchingDetailsFromMenu,
@@ -468,6 +491,7 @@ fun HomeScreen(
                                 HomeLayout.MODERN -> ModernHomeRoute(
                                     viewModel = viewModel,
                                     uiState = uiState,
+                                    trailerPreviewStartupGatePassed = viewModel.hasDirectionalNavigationOnHome,
                                     onNavigateToDetail = onNavigateToDetailStable,
                                     onContinueWatchingClick = onContinueWatchingClickStable,
                                     onContinueWatchingDetails = onContinueWatchingDetailsFromMenu,
@@ -606,6 +630,7 @@ private fun ClassicHomeRoute(
     viewModel: HomeViewModel,
     uiState: HomeUiState,
     posterCardStyle: PosterCardStyle,
+    trailerPreviewStartupGatePassed: Boolean,
     onNavigateToDetail: (String, String, String) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingDetails: (ContinueWatchingItem) -> Unit,
@@ -624,6 +649,7 @@ private fun ClassicHomeRoute(
         posterCardStyle = posterCardStyle,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,
+        trailerPreviewStartupGatePassed = trailerPreviewStartupGatePassed,
         trailerPreviewUrls = viewModel.trailerPreviewUrls,
         trailerPreviewAudioUrls = viewModel.trailerPreviewAudioUrls,
         onNavigateToDetail = onNavigateToDetail,
@@ -724,6 +750,7 @@ private fun GridHomeRoute(
 private fun ModernHomeRoute(
     viewModel: HomeViewModel,
     uiState: HomeUiState,
+    trailerPreviewStartupGatePassed: Boolean,
     onNavigateToDetail: (String, String, String) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingDetails: (ContinueWatchingItem) -> Unit,
@@ -843,6 +870,7 @@ private fun ModernHomeRoute(
         modernPresentation = modernPresentation,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,
+        trailerPreviewStartupGatePassed = trailerPreviewStartupGatePassed,
         enrichingItemId = enrichingItemId,
         enrichedPreviews = enrichedPreviews,
         failedEnrichmentIds = failedEnrichmentIds,

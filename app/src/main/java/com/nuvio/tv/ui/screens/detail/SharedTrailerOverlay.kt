@@ -67,7 +67,8 @@ fun SharedTrailerOverlay(
     isLoading: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onWatchOnYouTube: (() -> Unit)? = null
 ) {
     var isPaused by remember { mutableStateOf(false) }
     var seekOverlayVisible by remember { mutableStateOf(false) }
@@ -247,8 +248,18 @@ fun SharedTrailerOverlay(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White
                     )
-                    Button(onClick = onRetry) {
-                        Text(text = stringResource(R.string.action_retry))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(onClick = onRetry) {
+                            Text(text = stringResource(R.string.action_retry))
+                        }
+                        if (onWatchOnYouTube != null) {
+                            Button(onClick = onWatchOnYouTube) {
+                                Text(text = stringResource(R.string.detail_watch_on_youtube))
+                            }
+                        }
                     }
                 }
             }

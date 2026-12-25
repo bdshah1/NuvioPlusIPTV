@@ -38,6 +38,7 @@ data class MetaDetailsUiState(
     val episodeProgressMap: Map<Pair<Int, Int>, WatchProgress> = emptyMap(),
     val trailerUrl: String? = null,
     val trailerAudioUrl: String? = null,
+    val trailerUrlIsExternal: Boolean = false,
     val isTrailerPlaying: Boolean = false,
     val isBackgroundTrailerPlaying: Boolean = false,
     val pauseBackgroundTrailerOnScroll: Boolean = true,
@@ -121,10 +122,12 @@ sealed class MetaDetailsEvent {
     data object OnUserInteraction : MetaDetailsEvent()
     data object OnPlayButtonFocused : MetaDetailsEvent()
     data object OnTrailerButtonClick : MetaDetailsEvent()
+    data object OnWatchOnYouTubeClick : MetaDetailsEvent()
     data object OnTrailerEnded : MetaDetailsEvent()
     /** User pressed Back while the full-screen trailer was showing. */
     data object OnTrailerBackPress : MetaDetailsEvent()
     data class OnSharedTrailerSelected(val trailer: MetaTrailer) : MetaDetailsEvent()
+    data object OnWatchSharedTrailerOnYouTubeClick : MetaDetailsEvent()
     data object OnDismissSharedTrailer : MetaDetailsEvent()
     data object OnRetrySharedTrailer : MetaDetailsEvent()
     data object OnToggleMovieWatched : MetaDetailsEvent()

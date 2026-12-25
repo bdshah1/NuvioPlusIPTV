@@ -8,21 +8,31 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 private const val TAG = "InAppYouTubeExtractor"
 private const val EXTRACTOR_TIMEOUT_MS = 30_000L
@@ -39,6 +49,7 @@ private val QUALITY_LABEL_REGEX = Regex("(\\d{2,4})p")
 private val BOT_CHECK_REGEX = Regex("\\bbot\\b", RegexOption.IGNORE_CASE)
 private val AGE_CHECK_REGEX = Regex("\\bage\\b", RegexOption.IGNORE_CASE)
 private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val MIN_CONTROL_SPACING_MS = 1_000L
 
 /** YouTube is refusing requests from this device; see [YouTubeRateLimitGate]. */
 private class RateLimitedException(message: String) : Exception(message)
@@ -189,10 +200,14 @@ private val CLIENTS = listOf(
 
 @Singleton
 class InAppYouTubeExtractor internal constructor(
-    private val canDecodeVideo: (codecs: String, width: Int, height: Int, fps: Int) -> Boolean
+    private val canDecodeVideo: (codecs: String, width: Int, height: Int, fps: Int) -> Boolean,
+    private val callFactory: Call.Factory? = null,
+    private val monotonicNowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    private val wallNowMs: () -> Long = System::currentTimeMillis,
+    private val baseUrl: String = "https://www.youtube.com"
 ) {
     @Inject
-    constructor() : this(VideoDecoderSupport::canDecode)
+    constructor() : this(canDecodeVideo = VideoDecoderSupport::canDecode)
 
     private val gson = Gson()
 
@@ -208,11 +223,17 @@ class InAppYouTubeExtractor internal constructor(
             .build()
     }
 
+    private val controlHttpClient by lazy {
+        httpClient.newBuilder()
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
     // --- Cached watch config (api key + visitor data) ---
     private data class CachedConfig(
         val apiKey: String,
         val visitorData: String?,
-        val fetchedAt: Long = System.currentTimeMillis(),
+        val fetchedAt: Long,
         val ttlMs: Long = CONFIG_TTL_MS
     )
 
@@ -229,8 +250,10 @@ class InAppYouTubeExtractor internal constructor(
 
     private val cachedConfig = AtomicReference<CachedConfig?>(null)
     private val configMutex = Mutex()
+    private val controlMutex = Mutex()
+    private var lastControlStartMs: Long? = null
 
-    private val rateLimitGate = YouTubeRateLimitGate()
+    private val rateLimitGate = YouTubeRateLimitGate(now = monotonicNowMs)
 
     companion object {
         /** How long cached visitor_data stays valid before a proactive refresh. */
@@ -294,15 +317,13 @@ class InAppYouTubeExtractor internal constructor(
             }
 
             Log.d(TAG, "Fetching watch page for visitor_data (forceRefresh=$forceRefresh)")
-            val watchUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&hl=en"
-            val watchResponse = performRequest(
+            val watchUrl = "$baseUrl/watch?v=dQw4w9WgXcQ&hl=en"
+            val watchRequest = buildRequest(
                 url = watchUrl,
                 method = "GET",
                 headers = DEFAULT_HEADERS
             )
-            if (watchResponse.status == HTTP_TOO_MANY_REQUESTS) {
-                throw RateLimitedException("watch page returned 429")
-            }
+            val watchResponse = executeControlRequest(watchRequest) { it }
             if (!watchResponse.ok) {
                 // If we have a stale config, prefer it over failing
                 val stale = cachedConfig.get()
@@ -317,6 +338,7 @@ class InAppYouTubeExtractor internal constructor(
                 val fallback = CachedConfig(
                     apiKey = FALLBACK_API_KEY,
                     visitorData = null,
+                    fetchedAt = wallNowMs(),
                     ttlMs = FALLBACK_CONFIG_TTL_MS
                 )
                 cachedConfig.set(fallback)
@@ -327,7 +349,8 @@ class InAppYouTubeExtractor internal constructor(
             val apiKey = parsed.apiKey ?: FALLBACK_API_KEY
             val newConfig = CachedConfig(
                 apiKey = apiKey,
-                visitorData = parsed.visitorData
+                visitorData = parsed.visitorData,
+                fetchedAt = wallNowMs()
             )
             cachedConfig.set(newConfig)
             Log.d(TAG, "Watch config cached (visitor=${!parsed.visitorData.isNullOrBlank()})")
@@ -336,7 +359,7 @@ class InAppYouTubeExtractor internal constructor(
     }
 
     private fun isConfigStale(config: CachedConfig): Boolean {
-        return System.currentTimeMillis() - config.fetchedAt > config.ttlMs
+        return wallNowMs() - config.fetchedAt > config.ttlMs
     }
 
     fun captionTracks(streamUrl: String): List<TrailerSubtitleTrack> =
@@ -382,6 +405,7 @@ class InAppYouTubeExtractor internal constructor(
         }
 
         Log.d(TAG, "Starting Kotlin extraction for ${summarizeUrl(youtubeUrl)}")
+        val attemptEpoch = rateLimitGate.currentEpoch()
         var source: TrailerPlaybackSource? = null
         try {
             source = try {
@@ -394,22 +418,25 @@ class InAppYouTubeExtractor internal constructor(
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             // A timeout is a failed attempt, not a cancellation of the caller.
-            Log.w(TAG, "Kotlin extractor timed out for $youtubeUrl")
+            Log.w(TAG, "Kotlin extractor timed out for ${summarizeUrl(youtubeUrl)}")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: RateLimitedException) {
-            val cooldownMs = rateLimitGate.onRateLimited()
-            Log.w(TAG, "YouTube is rate limiting (${e.message}), pausing extraction for ${cooldownMs / 1000}s")
+            Log.w(
+                TAG,
+                "YouTube is rate limiting (${e.message}), pausing extraction for " +
+                    "${rateLimitGate.remainingMs() / 1000}s"
+            )
         } catch (e: StaleConfigException) {
-            Log.w(TAG, "Every client still asks to sign in with a fresh watch config for $youtubeUrl")
+            Log.w(TAG, "Every client still asks to sign in with a fresh watch config for ${summarizeUrl(youtubeUrl)}")
         } catch (error: Exception) {
-            Log.w(TAG, "Kotlin extractor failed for $youtubeUrl: ${error.message}")
+            Log.w(TAG, "Kotlin extractor failed for ${summarizeUrl(youtubeUrl)}: ${error.message}")
         }
 
         if (source == null) {
             Log.w(TAG, "Kotlin extraction returned no playable source for ${summarizeUrl(youtubeUrl)}")
         } else {
-            rateLimitGate.onSuccess()
+            rateLimitGate.onSuccess(attemptEpoch)
             Log.d(
                 TAG,
                 "Kotlin extraction success for ${summarizeUrl(youtubeUrl)} " +
@@ -444,7 +471,6 @@ class InAppYouTubeExtractor internal constructor(
         val streams = ClientStreams()
         val pendingClients = CLIENTS.iterator()
         var loginRequiredCount = 0
-        var botCheckCount = 0
 
         suspend fun queryNextClient() {
             kotlinx.coroutines.yield()
@@ -463,11 +489,6 @@ class InAppYouTubeExtractor internal constructor(
                 if (status == "LOGIN_REQUIRED") {
                     val reason = playabilityStatus?.stringValue("reason").orEmpty()
                     when {
-                        // "Sign in to confirm you're not a bot": YouTube is throttling this IP.
-                        BOT_CHECK_REGEX.containsMatchIn(reason) -> {
-                            botCheckCount++
-                            Log.w(TAG, "Client ${client.key}: bot check ($reason)")
-                        }
                         // Age-restricted: a property of the video, a fresh config won't help.
                         AGE_CHECK_REGEX.containsMatchIn(reason) ->
                             Log.d(TAG, "Client ${client.key}: age restricted")
@@ -486,6 +507,8 @@ class InAppYouTubeExtractor internal constructor(
 
                 val streamingData = playerResponse.mapValue("streamingData") ?: return
                 addClientStreams(client, streamingData, streams)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: RateLimitedException) {
                 throw e
             } catch (error: Exception) {
@@ -504,9 +527,6 @@ class InAppYouTubeExtractor internal constructor(
 
         if (streams.isEmpty()) {
             // Every client was asked and none returned anything.
-            if (botCheckCount > 0) {
-                throw RateLimitedException("$botCheckCount of ${CLIENTS.size} clients hit the bot check")
-            }
             if (loginRequiredCount == CLIENTS.size) {
                 Log.w(TAG, "All ${CLIENTS.size} clients returned LOGIN_REQUIRED, invalidating config")
                 invalidateConfig()
@@ -753,14 +773,14 @@ class InAppYouTubeExtractor internal constructor(
         return WatchConfig(apiKey = apiKey, visitorData = visitorData)
     }
 
-    private fun fetchPlayerResponse(
+    private suspend fun fetchPlayerResponse(
         apiKey: String,
         videoId: String,
         client: YouTubeClient,
         visitorData: String?,
         cookieHeader: String?
     ): Map<*, *> {
-        val endpoint = "https://www.youtube.com/youtubei/v1/player?key=${Uri.encode(apiKey)}"
+        val endpoint = "$baseUrl/youtubei/v1/player?key=${Uri.encode(apiKey)}"
 
         val headers = buildMap {
             putAll(DEFAULT_HEADERS)
@@ -783,21 +803,31 @@ class InAppYouTubeExtractor internal constructor(
             ))
         }
 
-        val response = performRequest(
+        val request = buildRequest(
             url = endpoint,
             method = "POST",
             headers = headers,
             body = gson.toJson(payload)
         )
-        if (response.status == HTTP_TOO_MANY_REQUESTS) {
-            throw RateLimitedException("player API ${client.key} returned 429")
-        }
-        if (!response.ok) {
-            throw IllegalStateException("player API ${client.key} failed (${response.status})")
-        }
 
-        val parsed = gson.fromJson(response.body, Map::class.java)
-        return parsed ?: emptyMap<String, Any>()
+        return executeControlRequest(request) { response ->
+            if (!response.ok) {
+                throw IllegalStateException("player API ${client.key} failed (${response.status})")
+            }
+
+            val parsed = gson.fromJson(response.body, Map::class.java) ?: emptyMap<String, Any>()
+            val playabilityStatus = parsed.mapValue("playabilityStatus")
+            val status = playabilityStatus?.stringValue("status")
+            if (status == "LOGIN_REQUIRED") {
+                val reason = playabilityStatus?.stringValue("reason").orEmpty()
+                if (BOT_CHECK_REGEX.containsMatchIn(reason)) {
+                    val cooldownMs = rateLimitGate.onRateLimited()
+                    Log.w(TAG, "Client ${client.key}: bot check, arming ${cooldownMs / 1000}s cooldown")
+                    throw RateLimitedException("player API ${client.key} hit bot check")
+                }
+            }
+            parsed
+        }
     }
 
     private fun parseHlsManifest(manifestUrl: String): ManifestBestVariant? {
@@ -1084,12 +1114,98 @@ class InAppYouTubeExtractor internal constructor(
         }.getOrDefault(url.take(80))
     }
 
-    private fun performRequest(
+    private suspend fun <T> executeControlRequest(
+        request: Request,
+        onResponse: (RequestResponse) -> T
+    ): T {
+        currentCoroutineContext().ensureActive()
+        if (rateLimitGate.isBlocked()) {
+            throw RateLimitedException("cooldown active (${rateLimitGate.remainingMs() / 1000}s remaining)")
+        }
+
+        return controlMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (rateLimitGate.isBlocked()) {
+                throw RateLimitedException("cooldown active (${rateLimitGate.remainingMs() / 1000}s remaining)")
+            }
+
+            val previousStart = lastControlStartMs
+            if (previousStart != null) {
+                val elapsedMs = (monotonicNowMs() - previousStart).coerceAtLeast(0L)
+                val waitMs = MIN_CONTROL_SPACING_MS - elapsedMs
+                if (waitMs > 0L) {
+                    delay(waitMs)
+                    currentCoroutineContext().ensureActive()
+                    if (rateLimitGate.isBlocked()) {
+                        throw RateLimitedException(
+                            "cooldown active (${rateLimitGate.remainingMs() / 1000}s remaining)"
+                        )
+                    }
+                }
+            }
+
+            lastControlStartMs = monotonicNowMs()
+            val response = awaitCall(request)
+            if (response.status == HTTP_TOO_MANY_REQUESTS) {
+                val retryAfterMs = YouTubeRateLimitGate.parseRetryAfterMs(
+                    response.retryAfterHeader,
+                    wallNowMs()
+                )
+                val cooldownMs = rateLimitGate.onRateLimited(retryAfterMs)
+                throw RateLimitedException("HTTP 429 (${cooldownMs / 1000}s cooldown)")
+            }
+            onResponse(response)
+        }
+    }
+
+    private suspend fun awaitCall(request: Request): RequestResponse =
+        suspendCancellableCoroutine { continuation ->
+            val call = (callFactory ?: controlHttpClient).newCall(request)
+            continuation.invokeOnCancellation {
+                call.cancel()
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { res ->
+                            val body = if (res.code == HTTP_TOO_MANY_REQUESTS) {
+                                ""
+                            } else {
+                                res.body?.string().orEmpty()
+                            }
+                            val parsed = RequestResponse(
+                                ok = res.isSuccessful,
+                                status = res.code,
+                                statusText = res.message,
+                                url = res.request.url.toString(),
+                                body = body,
+                                retryAfterHeader = res.header("Retry-After")
+                            )
+                            if (continuation.isActive) {
+                                continuation.resume(parsed)
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+                }
+            })
+        }
+
+    private fun buildRequest(
         url: String,
         method: String,
         headers: Map<String, String>,
         body: String? = null
-    ): RequestResponse {
+    ): Request {
         val requestBuilder = Request.Builder()
             .url(url)
             .headers(buildHeaders(headers))
@@ -1101,13 +1217,24 @@ class InAppYouTubeExtractor internal constructor(
             else -> requestBuilder.get()
         }
 
-        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+        return requestBuilder.build()
+    }
+
+    private fun performRequest(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String? = null
+    ): RequestResponse {
+        val request = buildRequest(url, method, headers, body)
+        (callFactory ?: httpClient).newCall(request).execute().use { response ->
             return RequestResponse(
                 ok = response.isSuccessful,
                 status = response.code,
                 statusText = response.message,
                 url = response.request.url.toString(),
-                body = response.body?.string().orEmpty()
+                body = response.body?.string().orEmpty(),
+                retryAfterHeader = response.header("Retry-After")
             )
         }
     }
@@ -1131,7 +1258,8 @@ private data class RequestResponse(
     val status: Int,
     val statusText: String,
     val url: String,
-    val body: String
+    val body: String,
+    val retryAfterHeader: String? = null
 )
 
 private fun Map<*, *>.mapValue(key: String): Map<*, *>? {

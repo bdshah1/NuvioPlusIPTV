@@ -155,6 +155,7 @@ fun ModernHomeContent(
     onRowItemFocusedCallback: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     blockLeftOnFirstExpandedItem: Boolean = false,
     onTopRowUp: (() -> Boolean)? = null,
+    trailerPreviewStartupGatePassed: Boolean = true,
 ) {
     val onRowItemFocusedPassedDown = rememberUpdatedState(onRowItemFocusedCallback)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -398,11 +399,13 @@ fun ModernHomeContent(
             verticalRowListState.isScrollInProgress,
             contentHasFocus.value,
             isSidebarExpanded.value,
-            trailerLifecycleState
+            trailerLifecycleState,
+            trailerPreviewStartupGatePassed
         ) {
             if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
                 !effectiveAutoplayEnabled || !contentHasFocus.value || isSidebarExpanded.value ||
-                verticalRowListState.isScrollInProgress) {
+                verticalRowListState.isScrollInProgress ||
+                !trailerPreviewStartupGatePassed) {
                 onCancelTrailerPreview()
                 lastRequestedTrailerFocusKey = null
                 return@LaunchedEffect

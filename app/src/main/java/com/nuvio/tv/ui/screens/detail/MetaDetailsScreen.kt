@@ -1144,6 +1144,8 @@ fun MetaDetailsScreen(
                     },
                     trailerUrl = uiState.trailerUrl,
                     trailerAudioUrl = uiState.trailerAudioUrl,
+                    trailerUrlIsExternal = uiState.trailerUrlIsExternal,
+                    isTrailerLoading = uiState.isTrailerLoading,
                     isTrailerPlaying = uiState.isTrailerPlaying,
                     isBackgroundTrailerPlaying = uiState.isBackgroundTrailerPlaying,
                     pauseBackgroundTrailerOnScroll = uiState.pauseBackgroundTrailerOnScroll,
@@ -1222,7 +1224,11 @@ fun MetaDetailsScreen(
                         viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded)
                     },
                     onTrailerButtonClick = { viewModel.onEvent(MetaDetailsEvent.OnTrailerButtonClick) },
+                    onWatchOnYouTubeClick = { viewModel.onEvent(MetaDetailsEvent.OnWatchOnYouTubeClick) },
                     onSharedTrailerSelected = { viewModel.onEvent(MetaDetailsEvent.OnSharedTrailerSelected(it)) },
+                    onWatchSharedTrailerOnYouTubeClick = {
+                        viewModel.onEvent(MetaDetailsEvent.OnWatchSharedTrailerOnYouTubeClick)
+                    },
                     onDismissSharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer) },
                     onRetrySharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnRetrySharedTrailer) },
                     onRetryComments = { viewModel.onEvent(MetaDetailsEvent.OnRetryComments) },
@@ -1436,6 +1442,8 @@ private fun MetaDetailsContent(
     isSeasonFullyWatched: (Int) -> Boolean,
     trailerUrl: String?,
     trailerAudioUrl: String?,
+    trailerUrlIsExternal: Boolean,
+    isTrailerLoading: Boolean,
     isTrailerPlaying: Boolean,
     isBackgroundTrailerPlaying: Boolean,
     pauseBackgroundTrailerOnScroll: Boolean,
@@ -1455,7 +1463,9 @@ private fun MetaDetailsContent(
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
     onTrailerButtonClick: () -> Unit,
+    onWatchOnYouTubeClick: () -> Unit,
     onSharedTrailerSelected: (MetaTrailer) -> Unit,
+    onWatchSharedTrailerOnYouTubeClick: () -> Unit,
     onDismissSharedTrailer: () -> Unit,
     onRetrySharedTrailer: () -> Unit,
     onRetryComments: () -> Unit,
@@ -2833,6 +2843,22 @@ private fun MetaDetailsContent(
             // Hero as first item in the lazy column
             item(key = "hero", contentType = "hero") {
                 Box(modifier = Modifier.bringIntoViewResponder(heroNoScrollResponder)) {
+                    val usableYouTubeTrailerId = remember(meta) { meta.firstUsableYouTubeTrailerId() }
+                    val hasInlineTrailerUrl = !trailerUrl.isNullOrBlank() && !trailerUrlIsExternal
+                    val canWatchOnYouTube = com.nuvio.tv.core.build.AppFeaturePolicy.externalTrailerPlaybackEnabled &&
+                        usableYouTubeTrailerId != null
+                    val showWatchOnYouTube = trailerButtonEnabled &&
+                        !hasInlineTrailerUrl &&
+                        !isTrailerLoading &&
+                        canWatchOnYouTube
+                    val showTrailerButton = trailerButtonEnabled &&
+                        !showWatchOnYouTube && (
+                        hasInlineTrailerUrl ||
+                            !trailerUrl.isNullOrBlank() ||
+                            ((com.nuvio.tv.core.build.AppFeaturePolicy.inAppTrailerPlaybackEnabled ||
+                                com.nuvio.tv.core.build.AppFeaturePolicy.externalTrailerPlaybackEnabled) &&
+                                (meta.trailerYtIds.any { it.isNotBlank() } || meta.trailerUrls.any { it.isNotBlank() }))
+                        )
                     HeroContentSection(
                         meta = meta,
                         nextEpisode = nextEpisode,
@@ -2858,13 +2884,10 @@ private fun MetaDetailsContent(
                         hideMetaInfoImdb = !showStandardOverallRatings,
                         tmdbRating = tmdbRating.takeIf { showStandardOverallRatings },
                         showFullReleaseDate = showFullReleaseDate,
-                        trailerAvailable = trailerButtonEnabled && (
-                            !trailerUrl.isNullOrBlank() ||
-                                ((com.nuvio.tv.core.build.AppFeaturePolicy.inAppTrailerPlaybackEnabled ||
-                                    com.nuvio.tv.core.build.AppFeaturePolicy.externalTrailerPlaybackEnabled) &&
-                                    (meta.trailerYtIds.any { it.isNotBlank() } || meta.trailerUrls.any { it.isNotBlank() }))
-                            ),
+                        trailerAvailable = showTrailerButton,
                         onTrailerClick = onTrailerButtonClick,
+                        watchOnYouTubeAvailable = showWatchOnYouTube,
+                        onWatchOnYouTubeClick = onWatchOnYouTubeClick,
                         showRandomEpisodeButton = showRandomEpisodeButton,
                         onRandomEpisodeClick = {
                             if (!episodeShuffle.enabled) {
@@ -3629,7 +3652,15 @@ private fun MetaDetailsContent(
                 isLoading = isSharedTrailerLoading,
                 errorMessage = sharedTrailerErrorMessage,
                 onDismiss = onDismissSharedTrailer,
-                onRetry = onRetrySharedTrailer
+                onRetry = onRetrySharedTrailer,
+                onWatchOnYouTube = if (
+                    com.nuvio.tv.core.build.AppFeaturePolicy.externalTrailerPlaybackEnabled &&
+                    normalizeValidatedYouTubeVideoId(selectedSharedTrailer?.ytId) != null
+                ) {
+                    onWatchSharedTrailerOnYouTubeClick
+                } else {
+                    null
+                }
             )
         }
 

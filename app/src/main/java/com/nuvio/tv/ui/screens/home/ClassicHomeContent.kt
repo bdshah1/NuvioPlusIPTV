@@ -118,7 +118,8 @@ fun ClassicHomeContent(
     onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0,
-    onRequestLazyCatalogLoad: (String) -> Unit = {}
+    onRequestLazyCatalogLoad: (String) -> Unit = {},
+    trailerPreviewStartupGatePassed: Boolean = true
 ) {
     // Live TV fork: where the Live TV row goes (null = hidden).
     val homeVideos = com.nuvio.tv.mediaextras.rememberHomeVideos(uiState.continueWatchingEnabled)
@@ -391,9 +392,16 @@ fun ClassicHomeContent(
     var focusedCatalogItem by remember { mutableStateOf<MetaPreview?>(null) }
     val trailerLifecycleOwner = LocalLifecycleOwner.current
     val trailerLifecycleState by trailerLifecycleOwner.lifecycle.currentStateFlow.collectAsState()
-    LaunchedEffect(uiState.focusedPosterBackdropTrailerEnabled, contentHasFocus.value, trailerLifecycleState) {
+    LaunchedEffect(
+        uiState.focusedPosterBackdropTrailerEnabled,
+        contentHasFocus.value,
+        trailerLifecycleState,
+        trailerPreviewStartupGatePassed
+    ) {
         if (!trailerLifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
-            !uiState.focusedPosterBackdropTrailerEnabled || !contentHasFocus.value) {
+            !uiState.focusedPosterBackdropTrailerEnabled ||
+            !contentHasFocus.value ||
+            !trailerPreviewStartupGatePassed) {
             onCancelTrailerPreview()
             return@LaunchedEffect
         }

@@ -89,6 +89,22 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
+private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+
+internal fun normalizeValidatedYouTubeVideoId(rawId: String?): String? {
+    val normalized = rawId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return normalized.takeIf { YOUTUBE_VIDEO_ID_REGEX.matches(it) }
+}
+
+internal fun Meta.firstUsableYouTubeTrailerId(): String? {
+    trailerYtIds.firstNotNullOfOrNull(::normalizeValidatedYouTubeVideoId)?.let { return it }
+    return trailers.firstNotNullOfOrNull { normalizeValidatedYouTubeVideoId(it.ytId) }
+}
+
+internal fun buildYouTubeWatchUrl(videoId: String): String? {
+    val normalized = normalizeValidatedYouTubeVideoId(videoId) ?: return null
+    return "https://www.youtube.com/watch?v=$normalized"
+}
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -457,9 +473,11 @@ class MetaDetailsViewModel @Inject constructor(
             MetaDetailsEvent.OnUserInteraction -> handleUserInteraction()
             MetaDetailsEvent.OnPlayButtonFocused -> handlePlayButtonFocused()
             MetaDetailsEvent.OnTrailerButtonClick -> handleTrailerButtonClick()
+            MetaDetailsEvent.OnWatchOnYouTubeClick -> handleWatchOnYouTubeClick()
             MetaDetailsEvent.OnTrailerEnded -> handleTrailerEnded()
             MetaDetailsEvent.OnTrailerBackPress -> handleTrailerBackPress()
             is MetaDetailsEvent.OnSharedTrailerSelected -> handleSharedTrailerSelected(event.trailer)
+            MetaDetailsEvent.OnWatchSharedTrailerOnYouTubeClick -> handleWatchSharedTrailerOnYouTubeClick()
             MetaDetailsEvent.OnDismissSharedTrailer -> dismissSharedTrailerOverlay()
             MetaDetailsEvent.OnRetrySharedTrailer -> retrySharedTrailer()
             MetaDetailsEvent.OnToggleMovieWatched -> toggleMovieWatched()
@@ -3367,6 +3385,7 @@ class MetaDetailsViewModel @Inject constructor(
             _uiState.update { state ->
                 if (state.trailerUrl == url &&
                     state.trailerAudioUrl == audioUrl &&
+                    state.trailerUrlIsExternal == trailerUrlIsExternal &&
                     !state.isTrailerLoading
                 ) {
                     state
@@ -3374,6 +3393,7 @@ class MetaDetailsViewModel @Inject constructor(
                     state.copy(
                         trailerUrl = url,
                         trailerAudioUrl = audioUrl,
+                        trailerUrlIsExternal = trailerUrlIsExternal,
                         isTrailerLoading = false
                     )
                 }
@@ -3475,6 +3495,20 @@ class MetaDetailsViewModel @Inject constructor(
             showControls = true,
             hideLogo = true
         )
+    }
+
+    private fun handleWatchOnYouTubeClick() {
+        if (!AppFeaturePolicy.externalTrailerPlaybackEnabled) return
+        val ytId = _uiState.value.meta?.firstUsableYouTubeTrailerId() ?: return
+        val url = buildYouTubeWatchUrl(ytId) ?: return
+        openExternalTrailer(url)
+    }
+
+    private fun handleWatchSharedTrailerOnYouTubeClick() {
+        if (!AppFeaturePolicy.externalTrailerPlaybackEnabled) return
+        val ytId = normalizeValidatedYouTubeVideoId(_uiState.value.selectedSharedTrailer?.ytId) ?: return
+        val url = buildYouTubeWatchUrl(ytId) ?: return
+        openExternalTrailer(url)
     }
 
     private fun handleTrailerEnded() {
