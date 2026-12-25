@@ -7,11 +7,6 @@ on:
         description: "Next private APK version code (greater than the current home feed)"
         required: true
         type: number
-      run_tests:
-        description: "Run focused trailer unit tests before building the release APK"
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -93,7 +88,6 @@ jobs:
           } >> local.properties
           cp local.properties local.dev.properties
       - name: Test trailer retry and rate limit behavior
-        if: inputs.run_tests
         run: |
           chmod +x gradlew
           ./gradlew :app:testFullReleaseUnitTest --stacktrace \
