@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.trailer
 
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -8,10 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -160,25 +159,15 @@ class InAppYouTubeExtractorTest {
         val cancelled = AtomicBoolean(false)
         val callCount = AtomicInteger(0)
 
-        val fakeFactory = Call.Factory { request ->
+        val fakeFactory = Call.Factory {
             callCount.incrementAndGet()
-            object : Call {
-                private val isCanceledFlag = AtomicBoolean(false)
-                private val isExecutedFlag = AtomicBoolean(false)
-                override fun request(): Request = request
-                override fun execute(): Response = throw UnsupportedOperationException()
-                override fun enqueue(responseCallback: Callback) {
-                    isExecutedFlag.set(true)
+            mockk<Call>(relaxed = true) {
+                every { enqueue(any()) } answers {
                     inFlight.complete(Unit)
                 }
-                override fun cancel() {
-                    isCanceledFlag.set(true)
+                every { cancel() } answers {
                     cancelled.set(true)
                 }
-                override fun isExecuted(): Boolean = isExecutedFlag.get()
-                override fun isCanceled(): Boolean = isCanceledFlag.get()
-                override fun clone(): Call = this
-                override fun timeout(): okio.Timeout = okio.Timeout.NONE
             }
         }
 

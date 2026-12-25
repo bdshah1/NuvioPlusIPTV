@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.trailer
 
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,7 @@ class TrailerServiceTest {
 
     @Test
     fun `skips backend fallback when unconfigured`() = runTest {
+        assumeTrue(AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
         every { tmdbSettingsDataStore.settings } returns flowOf(mockk(relaxed = true))
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
 
@@ -58,6 +61,7 @@ class TrailerServiceTest {
 
     @Test
     fun `uses backend fallback when configured and caches result`() = runTest {
+        assumeTrue(AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
         every { tmdbSettingsDataStore.settings } returns flowOf(mockk(relaxed = true))
         coEvery { extractor.extractPlaybackSource(any(), any()) } returns null
         coEvery { trailerApi.getTrailer(any(), any(), any()) } returns Response.success(
